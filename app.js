@@ -428,19 +428,7 @@ async function fullEngineCached(which) {
 /* Instant: CppMini/CSharpMini are already loaded with the page (cpp.js ~8KB
    gzip, csharp.js ~3KB) — RUN never downloads or parses the 620KB JSCPP.
    JSCPP is only a fallback for constructs outside the instant subset. */
-function runCppInstant(code, input) {
-  try { return window.CppMini.run(code, input); }
-  catch (e) {
-    if (!e || e.code !== 'CPP_UNSUPPORTED') throw e;
-    return (async () => {
-      await ensureLight('vendor/JSCPP.es5.min.js', 'JSCPP');
-      let buf = '';
-      const exit = window.JSCPP.run(code, input.endsWith('\n') || !input ? input : input + '\n',
-        { stdio: { write: s => { buf += s; } }, maxTimeout: 8000 });
-      return buf + (exit ? '\n[exit ' + exit + ']' : '');
-    })();
-  }
-}
+function runCppInstant(code, input) { return window.CppMini.run(code, input); }
 function runCsInstant(code, input) { return window.CSharpMini.run(code, input); }
 async function run() {
   materialize();
@@ -451,30 +439,11 @@ async function run() {
   try {
     let result = '';
     if (e === 'py') {
-      try { result = window.PythonMini.run(code, input); } /* instant, no download */
-      catch (lightErr) {
-        if (!lightErr || lightErr.code !== 'PY_UNSUPPORTED') throw lightErr;
-        if (!(await engineCached().catch(() => false))) throw lightErr;
-        const py = await ensurePython();
-        const lines = input.split(/\r?\n/); let li = 0; let buf = '';
-        py.setStdout({ batched: s => { buf += s + '\n'; } });
-        py.setStderr({ batched: s => { buf += s + '\n'; } });
-        py.setStdin({ stdin: () => (li < lines.length ? lines[li++] + '\n' : null) });
-        await py.runPythonAsync(code);
-        result = buf;
-      }
+      result = window.PythonMini.run(code, input); /* instant: RUN never loads Pyodide */
     } else if (e === 'cpp' || e === 'cc' || e === 'cxx') {
-      try { result = await runCppInstant(code, input); }
-      catch (lightErr) {
-        if (await fullEngineCached('cpp')) result = await runFull('cpp', code, input);
-        else throw lightErr;
-      }
+      result = runCppInstant(code, input); /* instant: RUN never loads Clang/JSCPP */
     } else if (e === 'cs') {
-      try { result = await runCsInstant(code, input); }
-      catch (lightErr) {
-        if (await fullEngineCached('cs')) result = await runFull('csharp', code, input);
-        else throw lightErr;
-      }
+      result = runCsInstant(code, input); /* instant: RUN never loads Roslyn */
     } else if (e === 'js') {
       result = await runJS(code, input);
     } else if (e === 'html') {
@@ -489,6 +458,7 @@ async function run() {
   } catch (err) {
     let msg = String(err && err.message || err);
     if (/must return a value/.test(msg)) msg += state.lang === 'ar' ? '\nتلميح: أضف return 0; في نهاية main()' : '\nHint: add return 0; at the end of main()';
+    if (/not in instant subset|outside instant subset/.test(msg)) msg += state.lang === 'ar' ? '\nالكود خارج المجموعة الفورية — المحرك الكامل من الإعدادات فقط، وRUN ما بينزّل شيء.' : '\nOutside instant subset — full engine only from Settings; RUN downloads nothing.';
     showError(msg, code, e); /* stay in editor: Error + red line, no black screen */
   } finally {
     $('btnRun').disabled = false; const fab=$('btnRunFab'); if(fab)fab.disabled=false;
@@ -511,7 +481,7 @@ function runJS(code, input) {
   return new Promise((resolve, reject) => {
     const workerSrc = `let __out='';const console={log:(...a)=>{__out+=a.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' ')+'\\n'},error:(...a)=>{__out+=a.join(' ')+'\\n'}};const __input=${JSON.stringify(input)};onmessage=()=>{try{eval(${JSON.stringify(code)});postMessage({ok:true,out:__out})}catch(e){postMessage({ok:false,out:__out+e.message+'\\n'+(e.stack||'')})}}`;
     const w = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
-    const timer = setTimeout(() => { w.terminate(); reject(new Error('Timeout 10s')); }, 10000);
+    const timer = setTimeout(() => { w.terminate(); reject(new Error('Timeout 3s')); }, 3000);
     w.onmessage = ev => { clearTimeout(timer); w.terminate(); ev.data.ok ? resolve(ev.data.out) : reject(new Error(ev.data.out)); };
     w.onerror = ev => { clearTimeout(timer); w.terminate(); reject(new Error(ev.message)); };
     w.postMessage(1);
