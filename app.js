@@ -4,7 +4,13 @@ const PYODIDE_BASE = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
 /* Measured wire sizes (gzip, 2026-12-24): pyodide.js 5960 + asm.wasm 2991722 +
    asm.js 240835 + python_stdlib.zip 2306344 + lock 21673 = 5,566,534 B ≈ 5.31 MiB.
    JSCPP vendored in repo: 619,555 B raw, ≈136,906 B gzip. CSharpMini: in app bundle. */
-const SIZES = { python: '≈5.31 MiB', cpp: '≈0.13 MiB', csharp: '≈0.003 MiB', js: '0 MiB', html: '0 MiB' };
+/* Full engines, download-once then offline (measured 2026-12-24):
+   Python Pyodide CPython 5.31 MiB gzip; C++ real Clang toolchain tarball
+   30,094,097 B = 28.70 MiB; C# Roslyn/.NET WASM tarball 14,492,920 B =
+   13.82 MiB; shared code-playpad standalone 1,788,774 B = 1.71 MiB.
+   Light fallbacks bundled: JSCPP (C++ subset) + CSharpMini (C# subset). */
+const SIZES = { python: '≈5.31 MiB', cpp: '≈28.7 MiB', csharp: '≈13.8 MiB', js: '0 MiB', html: '0 MiB' };
+const PLAYPAD = 'https://cdn.jsdelivr.net/npm/code-playpad@0.23.2/dist/standalone.js';
 const TEMPLATES = {
   'main.py': 'name = input("name: ")\nfor i in range(1, 6):\n    print(name, i, i * i)\n',
   'main.cpp': '#include <iostream>\nusing namespace std;\nint main() {\n    int x;\n    cin >> x;\n    cout << x * 2 << endl;\n    return 0;\n}\n',
@@ -77,16 +83,17 @@ async function renderEngines() {
   const ar = state.lang === 'ar';
   const pyReady = await engineCached().catch(() => false);
   const rows = [
-    ['Python (Pyodide كامل)', SIZES.python, pyReady ? (ar ? '✓ جاهز أوفلاين' : '✓ offline ready') : (ar ? 'نزّل مرة واحدة' : 'download once'), 'py'],
-    ['C++ (JSCPP)', SIZES.cpp, ar ? '✓ مضمّن أوفلاين' : '✓ bundled offline', ''],
-    ['C# (مفسر تعليمي)', SIZES.csharp, ar ? '✓ مضمّن أوفلاين' : '✓ bundled offline', ''],
+    ['Python (CPython كامل · Pyodide)', SIZES.python, pyReady ? (ar ? '✓ جاهز أوفلاين' : '✓ offline ready') : (ar ? 'نزّل مرة واحدة' : 'download once'), 'py'],
+    ['C++ (Clang حقيقي · C++20)', SIZES.cpp, ar ? 'نزّل مرة واحدة ثم أوفلاين · خفيف مضمّن احتياطيًا' : 'download once, then offline · light fallback bundled', 'cpp'],
+    ['C# (Roslyn حقيقي · .NET WASM)', SIZES.csharp, ar ? 'نزّل مرة واحدة ثم أوفلاين · خفيف مضمّن احتياطيًا' : 'download once, then offline · light fallback bundled', 'cs'],
     ['JavaScript / HTML', '0 MiB', ar ? '✓ أوفلاين' : '✓ offline', '']
   ];
-  $('engines').innerHTML = rows.map(r => `<div class="engine"><b>${r[0]}</b><small>${r[1]} · ${r[2]}</small>${r[3] && !pyReady ? `<button id="btnDlPy">⬇ ${ar ? 'تنزيل Python' : 'Download Python'} (${SIZES.python})</button>` : ''}</div>`).join('');
+  $('engines').innerHTML = rows.map(r => `<div class="engine"><b>${r[0]}</b><small>${r[1]} · ${r[2]}</small>${r[3] ? `<button data-dl="${r[3]}">⬇ ${ar ? 'تنزيل وتجهيز' : 'Download & prepare'} (${r[1]})</button>` : ''}</div>`).join('');
   $('sizeHint').textContent = ar
-    ? 'المجموع لو نزّلت كل شيء: ≈5.45 MiB مرة واحدة، وبعدها وضع الطيران. C++ وC# مجموعة تعليمية لا مترجم كامل.'
-    : 'Total if you download everything: ≈5.45 MiB once, then airplane mode. C++/C# are educational subsets, not full compilers.';
-  const b = $('btnDlPy'); if (b) b.onclick = () => ensurePython(true);
+    ? 'نزّل كل لغة براها حسب نتك. المجموع لو نزّلت الكل ≈49.5 MiB مرة واحدة، وبعدها وضع الطيران. بدون تنزيل، C++ وC# يشتغلوا بالمفسر الخفيف المضمّن (مجموعة تعليمية).'
+    : 'Download each language separately. All together ≈49.5 MiB once, then airplane mode. Without downloading, C++/C# use the bundled light subset interpreters.';
+  document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => prepareEngine(b.dataset.dl));
+
 }
 function out(text, err) { const o = $('output'); o.textContent = text; o.className = err ? 'err' : ''; }
 async function ensurePython(manual) {
@@ -100,6 +107,44 @@ async function ensurePython(manual) {
     return pyodide;
   })();
   try { return await pyodideLoading; } finally { pyodideLoading = null; }
+}
+
+let playpadLoading = null, playpadEl = null;
+function ensurePlaypad() {
+  if (playpadEl) return Promise.resolve(playpadEl);
+  if (playpadLoading) return playpadLoading;
+  playpadLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.type = 'module'; s.src = PLAYPAD;
+    s.onload = () => {
+      playpadEl = document.createElement('code-playpad');
+      playpadEl.setAttribute('language', 'cpp');
+      playpadEl.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:200px;visibility:hidden';
+      document.body.appendChild(playpadEl);
+      resolve(playpadEl);
+    };
+    s.onerror = () => { playpadLoading = null; const e = new Error('full engine not downloaded yet — connect once to download it'); e.code = 'NOT_DOWNLOADED'; reject(e); };
+    document.head.appendChild(s);
+  });
+  return playpadLoading;
+}
+async function runFull(lang, code, input) {
+  const el = await ensurePlaypad();
+  el.language = lang; el.code = code; el.stdin = input;
+  const r = await el.run();
+  if (!r) throw new Error('no result from full engine');
+  const text = (r.stdout || '') + (r.stderr ? (r.stdout ? '\n' : '') + r.stderr : '') + (r.hint ? '\n' + r.hint : '');
+  if (r.failed) throw new Error(text || 'compile/run failed');
+  return text;
+}
+async function prepareEngine(which) {
+  const ar = state.lang === 'ar';
+  try {
+    if (which === 'py') { await ensurePython(true); out(ar ? '✓ Python الكامل جاهز أوفلاين' : '✓ Full Python ready offline'); return; }
+    out(ar ? 'جارٍ تنزيل المحرك الكامل مرة واحدة ثم يشتغل أوفلاين…' : 'Downloading full engine once, then it works offline…');
+    if (which === 'cpp') out(await runFull('cpp', '#include <iostream>\nint main(){std::cout<<"✓ C++ Clang ready";}', ''));
+    else out(await runFull('csharp', 'using System; class P{static void Main(){Console.WriteLine("✓ C# Roslyn ready");}}', ''));
+  } catch (e) { out(String(e && e.message || e), true); }
 }
 async function run() {
   const name = state.active, code = $('editor').value, input = $('stdin').value, e = ext(name);
@@ -116,11 +161,17 @@ async function run() {
       await py.runPythonAsync(code);
       result = buf;
     } else if (e === 'cpp' || e === 'cc' || e === 'cxx') {
-      let buf = '';
-      const exit = window.JSCPP.run(code, input.endsWith('\n') || !input ? input : input + '\n', { stdio: { write: s => { buf += s; } }, maxTimeout: 10000 });
-      result = buf + (exit ? '\n[exit ' + exit + ']' : '');
+      try { result = await runFull('cpp', code, input); }
+      catch (fullErr) { if (fullErr.code !== 'NOT_DOWNLOADED') throw fullErr;
+        let buf = '';
+        const exit = window.JSCPP.run(code, input.endsWith('\n') || !input ? input : input + '\n', { stdio: { write: s => { buf += s; } }, maxTimeout: 10000 });
+        result = (state.lang === 'ar' ? '[المحرك الكامل غير منزّل بعد — مفسر خفيف]\n' : '[full engine not downloaded yet — light interpreter]\n') + buf + (exit ? '\n[exit ' + exit + ']' : '');
+      }
     } else if (e === 'cs') {
-      result = window.CSharpMini.run(code, input);
+      try { result = await runFull('csharp', code, input); }
+      catch (fullErr) { if (fullErr.code !== 'NOT_DOWNLOADED') throw fullErr;
+        result = (state.lang === 'ar' ? '[المحرك الكامل غير منزّل بعد — مفسر خفيف]\n' : '[full engine not downloaded yet — light interpreter]\n') + window.CSharpMini.run(code, input);
+      }
     } else if (e === 'js') {
       result = await runJS(code, input);
     } else if (e === 'html') {
