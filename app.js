@@ -26,19 +26,21 @@ const KEYWORDS = {
   js: 'const let var function return if else for while class new console log document querySelector async await Promise map filter reduce'.split(' ')
 };
 let state = load() || { files: { ...TEMPLATES }, active: 'main.py', open: ['main.py', 'main.cpp', 'Program.cs'], theme: 'midnight', lang: 'ar', font: 15 };
-let pyodide = null, pyodideLoading = null;
+let pyodide = null, pyodideLoading = null, errorLine = 0;
 function load() { try { return JSON.parse(localStorage.getItem('code-editor-v1')); } catch { return null; } }
 function save() { localStorage.setItem('code-editor-v1', JSON.stringify(state)); $('saveBadge').textContent = state.lang === 'ar' ? '✓ محفوظ تلقائيًا' : '✓ autosaved'; }
 function ext(name) { return (name.split('.').pop() || '').toLowerCase(); }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function highlight(code, e) {
   const kw = KEYWORDS[e === 'cc' || e === 'cxx' ? 'cpp' : e] || [];
-  let s = esc(code);
+  const strings = [];
+  let s = esc(code).replace(/"/g, '&quot;');
+  s = s.replace(/(&quot;(?:[^&]|&(?!quot;))*?&quot;|'(?:[^'\\]|\\.)*')/g, m => { strings.push(m); return '\uE000' + String.fromCharCode(0xE100 + strings.length - 1) + '\uE001'; });
   s = s.replace(/(\/\/[^\n]*|#[^\n]*)/g, '\u0001$1\u0002');
-  s = s.replace(/(&quot;[^&]*?&quot;|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g, '<span class="tok-str">$1</span>');
   if (kw.length) s = s.replace(new RegExp('\\b(' + kw.join('|') + ')\\b', 'g'), '<span class="tok-kw">$1</span>');
   s = s.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
   s = s.replace(/\u0001([^\u0002]*)\u0002/g, '<span class="tok-com">$1</span>');
+  s = s.replace(/\uE000([\uE100-\uE1FF])\uE001/g, (m, ch) => '<span class="tok-str">' + strings[ch.charCodeAt(0) - 0xE100] + '</span>');
   return s + '\n';
 }
 function render() {
@@ -65,14 +67,16 @@ function render() {
 }
 function syncEditor() {
   const code = $('editor').value;
-  $('highlight').querySelector('code').innerHTML = highlight(code, ext(state.active));
-  $('lineNums').textContent = code.split('\n').map((_, i) => i + 1).join('\n');
+  const lines = highlight(code, ext(state.active)).split('\n');
+  if (errorLine >= 1 && lines[errorLine - 1] !== undefined) lines[errorLine - 1] = '<span class="err-line">' + (lines[errorLine - 1] || ' ') + '</span>';
+  $('highlight').querySelector('code').innerHTML = lines.join('\n');
+  $('lineNums').innerHTML = code.split('\n').map((_, i) => i + 1 === errorLine ? '<span class="err-num">●' + (i + 1) + '</span>' : String(i + 1)).join('\n');
   const st = $('editor').scrollTop, sl = $('editor').scrollLeft;
   $('highlight').scrollTop = st; $('highlight').scrollLeft = sl; $('lineNums').scrollTop = st;
 }
 function openFile(name) {
   if (!(name in state.files)) return;
-  state.active = name; if (!state.open.includes(name)) state.open.push(name); render(); $('editor').focus();
+  state.active = name; if (!state.open.includes(name)) state.open.push(name); render(); if (window.innerWidth <= 760) setPanel('editor'); $('editor').focus();
 }
 async function engineCached() {
   if (!('caches' in window)) return false;
@@ -94,6 +98,20 @@ async function renderEngines() {
     : 'Download each language separately. All together ≈49.5 MiB once, then airplane mode. Without downloading, C++/C# use the bundled light subset interpreters.';
   document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => prepareEngine(b.dataset.dl));
 
+}
+function parseErrorLine(msg) {
+  const pats = [/File "[^"]*", line (\d+)/, /\bline (\d+)\b/i, /\.\w+:(\d+)(?::\d+)?:?\s*(?:error|fatal)/i, /\((\d+),\d+\):\s*error/i, /<anonymous>:(\d+)/, /:(\d+):\d+:/];
+  for (const re of pats) { const m = String(msg).match(re); if (m) return parseInt(m[1], 10); }
+  return 0;
+}
+function markErrorLine(msg) {
+  errorLine = parseErrorLine(msg);
+  if (!errorLine) { syncEditor(); return msg; }
+  const ar = state.lang === 'ar';
+  syncEditor();
+  const lh = parseFloat(getComputedStyle($('editor')).lineHeight) || 23;
+  $('editor').scrollTop = Math.max(0, (errorLine - 3) * lh); syncEditor();
+  return (ar ? '⚠ خطأ في السطر ' + errorLine + ' (مميز بالأحمر في المحرر)\n' : '⚠ Error on line ' + errorLine + ' (highlighted in red)\n') + msg;
 }
 function out(text, err) { const o = $('output'); o.textContent = text; o.className = err ? 'err' : ''; }
 async function ensurePython(manual) {
@@ -149,7 +167,7 @@ async function prepareEngine(which) {
 async function run() {
   const name = state.active, code = $('editor').value, input = $('stdin').value, e = ext(name);
   state.files[name] = code; save();
-  $('btnRun').disabled = true; const t0 = performance.now();
+  errorLine = 0; syncEditor(); $('btnRun').disabled = true; $('btnRunBig').disabled = true; const t0 = performance.now(); if (window.innerWidth <= 760 && ext(name) !== 'html') setPanel('output');
   try {
     let result = '';
     if (e === 'py') {
@@ -185,15 +203,27 @@ async function run() {
   } catch (err) {
     let msg = String(err && err.message || err);
     if (/must return a value/.test(msg)) msg += state.lang === 'ar' ? '\nتلميح: أضف return 0; في نهاية main()' : '\nHint: add return 0; at the end of main()';
-    out(msg, true);
+    out(markErrorLine(msg), true);
   } finally {
-    $('btnRun').disabled = false;
+    $('btnRun').disabled = false; $('btnRunBig').disabled = false;
     $('runInfo').textContent = Math.round(performance.now() - t0) + ' ms';
   }
 }
+function jsSyntaxLine(code) {
+  try { new Function(code); return 0; } catch (e) {
+    const lines = code.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      try { new Function(lines.slice(0, i + 1).join('\n')); }
+      catch (e2) { if (!/Unexpected end|missing|Unterminated/i.test(e2.message)) return i + 1; }
+    }
+    return 0;
+  }
+}
 function runJS(code, input) {
+  const sl = jsSyntaxLine(code);
+  if (sl) return Promise.reject(new Error('SyntaxError line ' + sl));
   return new Promise((resolve, reject) => {
-    const workerSrc = `let __out='';const console={log:(...a)=>{__out+=a.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' ')+'\\n'},error:(...a)=>{__out+=a.join(' ')+'\\n'}};const __input=${JSON.stringify(input)};onmessage=()=>{try{eval(${JSON.stringify(code)});postMessage({ok:true,out:__out})}catch(e){postMessage({ok:false,out:__out+e.message})}}`;
+    const workerSrc = `let __out='';const console={log:(...a)=>{__out+=a.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' ')+'\\n'},error:(...a)=>{__out+=a.join(' ')+'\\n'}};const __input=${JSON.stringify(input)};onmessage=()=>{try{eval(${JSON.stringify(code)});postMessage({ok:true,out:__out})}catch(e){postMessage({ok:false,out:__out+e.message+'\\n'+(e.stack||'')})}}`;
     const w = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
     const timer = setTimeout(() => { w.terminate(); reject(new Error('Timeout 10s')); }, 10000);
     w.onmessage = ev => { clearTimeout(timer); w.terminate(); ev.data.ok ? resolve(ev.data.out) : reject(new Error(ev.data.out)); };
@@ -203,12 +233,23 @@ function runJS(code, input) {
 }
 function showPreview() {
   const ar = state.lang === 'ar';
+  state.files[state.active] = $('editor').value; save();
   let html = ext(state.active) === 'html' ? $('editor').value : (state.files['index.html'] || '');
+  if (html.trim()) {
+    html = html.replace(/<link[^>]+href=["']([^"']+\.css)["'][^>]*>/gi, (m, f) => state.files[f] ? '<style>\n' + state.files[f] + '\n</style>' : m);
+    html = html.replace(/<script[^>]+src=["']([^"']+\.js)["'][^>]*><\/script>/gi, (m, f) => state.files[f] ? '<script>\n' + state.files[f].replace(/<\/script/gi, '<\\/script') + '\n</' + 'script>' : m);
+    if (!/<meta[^>]+viewport/i.test(html)) html = html.replace(/<head([^>]*)>/i, '<head$1><meta name="viewport" content="width=device-width,initial-scale=1">');
+  }
   if (!html.trim()) html = '<!doctype html><html lang="' + (ar ? 'ar' : 'en') + '" dir="' + (ar ? 'rtl' : 'ltr') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,sans-serif;background:#f4f7ff;color:#182040;text-align:center;padding:48px 20px;line-height:1.8}h1{color:#5b4bff}</style></head><body><h1>' + (ar ? 'المعاينة فاضية' : 'Preview is empty') + '</h1><p>' + (ar ? 'اكتب كود HTML في ملف index.html ثم اضغط معاينة. ارجع للمحرر بزر «رجوع للمحرر» فوق.' : 'Write HTML in index.html, then press Preview. Use the back button above to return to the editor.') + '</p></body></html>';
   $('btnPreviewClose').textContent = ar ? '✕ رجوع للمحرر' : '✕ Back to editor';
   $('previewPane').hidden = false;
   $('previewFrame').srcdoc = html;
-  $('btnPreviewClose').focus();
+  setPanel('preview');
+}
+function setPanel(name) {
+  document.body.dataset.panel = name;
+  document.querySelectorAll('#mobileNav button').forEach(b => b.classList.toggle('active', b.dataset.panel === name));
+  if (name !== 'preview') $('previewPane').hidden = true;
 }
 function formatCode() {
   const e = ext(state.active); let lines = $('editor').value.split('\n'), depth = 0;
@@ -236,7 +277,7 @@ function complete() {
     box.hidden = true; state.files[state.active] = ta.value; render(); ta.focus();
   });
 }
-$('editor').addEventListener('input', () => { state.files[state.active] = $('editor').value; syncEditor(); save(); });
+$('editor').addEventListener('input', () => { state.files[state.active] = $('editor').value; errorLine = 0; syncEditor(); save(); });
 $('editor').addEventListener('scroll', syncEditor);
 $('editor').addEventListener('keydown', ev => {
   if (ev.key === 'Tab') { ev.preventDefault(); document.execCommand('insertText', false, '    '); }
@@ -252,18 +293,38 @@ document.addEventListener('click', ev => {
   if (t) openFile(t.dataset.tab);
 });
 $('btnRun').onclick = run;
+$('btnRunBig').onclick = run;
+$('btnTools').onclick = () => document.body.classList.toggle('tools-open');
+document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openFile(b.dataset.open));
 $('btnLang').onclick = () => { state.lang = state.lang === 'ar' ? 'en' : 'ar'; render(); };
 $('themeSel').onchange = e => { state.theme = e.target.value; render(); };
 $('btnFontPlus').onclick = () => { state.font = Math.min(24, state.font + 1); render(); };
 $('btnFontMinus').onclick = () => { state.font = Math.max(11, state.font - 1); render(); };
+async function clip(action) {
+  const ta = $('editor'); ta.focus();
+  const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd) || ta.value;
+  try {
+    if (action === 'copy') await navigator.clipboard.writeText(sel);
+    else if (action === 'cut') { await navigator.clipboard.writeText(sel); document.execCommand('delete'); }
+    else if (action === 'paste') { const t = await navigator.clipboard.readText(); document.execCommand('insertText', false, t); }
+  } catch { document.execCommand(action); }
+  state.files[state.active] = ta.value; syncEditor(); save();
+}
+$('btnCopy').onclick = () => clip('copy');
+$('btnPaste').onclick = () => clip('paste');
+$('btnCut').onclick = () => clip('cut');
+$('btnSelectAll').onclick = () => { $('editor').focus(); $('editor').select(); };
 $('btnUndo').onclick = () => { $('editor').focus(); document.execCommand('undo'); };
 $('btnRedo').onclick = () => { $('editor').focus(); document.execCommand('redo'); };
 $('btnFormat').onclick = formatCode;
 $('btnComplete').onclick = complete;
 $('btnPreview').onclick = showPreview;
-$('btnPreviewClose').onclick = () => { $('previewPane').hidden = true; $('editor').focus(); };
+$('btnPreviewClose').onclick = () => { setPanel('editor'); $('editor').focus(); };
+$('btnPreviewRefresh').onclick = showPreview;
+$('btnFiles').onclick = () => setPanel(document.body.dataset.panel === 'files' ? 'editor' : 'files');
+document.querySelectorAll('#mobileNav button').forEach(b => b.onclick = () => { if (b.dataset.panel === 'preview') showPreview(); else setPanel(b.dataset.panel); });
 $('btnClearOut').onclick = () => out('');
-$('btnSearch').onclick = () => { $('searchBar').hidden = !$('searchBar').hidden; $('searchInput').focus(); };
+$('btnSearch').onclick = () => { document.body.classList.remove('tools-open'); $('searchBar').hidden = !$('searchBar').hidden; $('searchInput').focus(); };
 $('btnSearchClose').onclick = () => { $('searchBar').hidden = true; };
 $('btnFindNext').onclick = () => {
   const q = $('searchInput').value; if (!q) return;
@@ -298,3 +359,4 @@ $('fileInput').onchange = async ev => {
 window.addEventListener('online', render); window.addEventListener('offline', render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 render();
+setPanel('editor');

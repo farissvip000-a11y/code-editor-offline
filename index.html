@@ -7,12 +7,13 @@
 <meta name="theme-color" content="#0b1020">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body data-theme="midnight">
 <header id="topbar">
   <div class="brand"><span class="logo">&lt;/&gt;</span><div><strong id="appTitle">محرر الأكواد</strong><small id="appSub">أوفلاين كامل بعد أول تحميل</small></div></div>
   <div class="top-actions">
+    <button id="btnFiles" class="ghost" title="الملفات">☰</button>
     <span id="netBadge" class="badge ok">●</span>
     <button id="btnLang" class="ghost" title="العربية / English">EN</button>
     <select id="themeSel" title="Theme">
@@ -36,8 +37,15 @@
   </aside>
   <main id="main">
     <div id="tabs"></div>
+    <div id="langChips">
+      <button data-open="main.py">🐍 Python</button><button data-open="main.cpp">C++</button>
+      <button data-open="Program.cs">C#</button><button data-open="index.html">HTML</button>
+      <button id="btnTools">⋯ أدوات</button>
+    </div>
     <div id="toolbar">
-      <button id="btnUndo" class="ghost">↩</button><button id="btnRedo" class="ghost">↪</button>
+      <button id="btnCopy" class="ghost">نسخ</button><button id="btnPaste" class="ghost">لصق</button>
+      <button id="btnCut" class="ghost">قص</button><button id="btnSelectAll" class="ghost">تحديد الكل</button>
+      <button id="btnUndo" class="ghost">↩ تراجع</button><button id="btnRedo" class="ghost">↪ إعادة</button>
       <button id="btnFormat" class="ghost" data-i18n="format">تنسيق</button>
       <button id="btnSearch" class="ghost" data-i18n="search">بحث</button>
       <button id="btnComplete" class="ghost" data-i18n="complete">إكمال</button>
@@ -66,13 +74,21 @@
     </section>
   </main>
   <section id="previewPane" hidden>
-    <div class="bottom-head"><span data-i18n="preview">معاينة</span><button id="btnPreviewClose" class="mini">✕ رجوع للمحرر</button></div>
+    <div class="bottom-head"><span data-i18n="preview">معاينة</span><span><button id="btnPreviewRefresh" class="mini">↻ تحديث</button> <button id="btnPreviewClose" class="mini">✕ رجوع للمحرر</button></span></div>
     <iframe id="previewFrame" sandbox="allow-scripts" title="preview"></iframe>
   </section>
 </div>
+<button id="btnRunBig">▶ RUN</button>
+<nav id="mobileNav">
+  <button data-panel="editor" class="active">✎<span>المحرر</span></button>
+  <button data-panel="files">🗂<span>الملفات</span></button>
+  <button data-panel="output">▶<span>الإخراج</span></button>
+  <button data-panel="preview">👁<span>معاينة</span></button>
+  <button data-panel="engines">⚙<span>محركات</span></button>
+</nav>
 <input type="file" id="fileInput" hidden multiple>
 <script src="csharp.js"></script>
 <script src="vendor/JSCPP.es5.min.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
