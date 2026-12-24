@@ -1,4 +1,4 @@
-*{box-sizing:border-box}html,body{height:100%}
+*{box-sizing:border-box}[hidden]{display:none!important}html,body{height:100%}
 body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;overflow:hidden}
 body[data-theme=midnight]{--bg:#0b1020;--panel:#121a33;--panel2:#0e152b;--text:#e8ecff;--muted:#93a0c9;--accent:#6d5cff;--accent2:#00d4ff;--border:#26315e;--code:#0a0f22}
 body[data-theme=dracula]{--bg:#282a36;--panel:#343746;--panel2:#2d2f3d;--text:#f8f8f2;--muted:#a7acc4;--accent:#bd93f9;--accent2:#ff79c6;--border:#44475a;--code:#21222c}

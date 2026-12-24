@@ -10,7 +10,7 @@ const TEMPLATES = {
   'main.cpp': '#include <iostream>\nusing namespace std;\nint main() {\n    int x;\n    cin >> x;\n    cout << x * 2 << endl;\n    return 0;\n}\n',
   'Program.cs': 'using System;\nclass Program {\n    static void Main() {\n        int x = int.Parse(Console.ReadLine());\n        Console.WriteLine($"double = {x * 2}");\n    }\n}\n',
   'main.js': 'const xs = [1, 2, 3, 4];\nconsole.log(xs.map(x => x * x).join(", "));\n',
-  'index.html': '<!doctype html>\n<html><head><style>body{font-family:sans-serif;background:#0b1020;color:#fff;text-align:center;padding:40px}h1{color:#00d4ff}</style></head>\n<body><h1>Hello 👋</h1><p>Edit me and press Preview.</p></body></html>\n'
+  'index.html': '<!doctype html>\n<html><head><style>body{font-family:sans-serif;background:#f4f7ff;color:#182040;text-align:center;padding:40px}h1{color:#00d4ff}</style></head>\n<body><h1>مرحبًا 👋</h1><p>دي معاينة ملف index.html. عدّل الكود وارجع للمحرر بزر الرجوع.</p></body></html>\n'
 };
 const LANGS = { py: 'Python', cpp: 'C++', cc: 'C++', cxx: 'C++', cs: 'C#', js: 'JavaScript', html: 'HTML', css: 'CSS', json: 'JSON', md: 'Markdown', txt: 'Text' };
 const KEYWORDS = {
@@ -151,9 +151,13 @@ function runJS(code, input) {
   });
 }
 function showPreview() {
-  const html = state.files['index.html'] || $('editor').value;
+  const ar = state.lang === 'ar';
+  let html = ext(state.active) === 'html' ? $('editor').value : (state.files['index.html'] || '');
+  if (!html.trim()) html = '<!doctype html><html lang="' + (ar ? 'ar' : 'en') + '" dir="' + (ar ? 'rtl' : 'ltr') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font-family:system-ui,sans-serif;background:#f4f7ff;color:#182040;text-align:center;padding:48px 20px;line-height:1.8}h1{color:#5b4bff}</style></head><body><h1>' + (ar ? 'المعاينة فاضية' : 'Preview is empty') + '</h1><p>' + (ar ? 'اكتب كود HTML في ملف index.html ثم اضغط معاينة. ارجع للمحرر بزر «رجوع للمحرر» فوق.' : 'Write HTML in index.html, then press Preview. Use the back button above to return to the editor.') + '</p></body></html>';
+  $('btnPreviewClose').textContent = ar ? '✕ رجوع للمحرر' : '✕ Back to editor';
   $('previewPane').hidden = false;
   $('previewFrame').srcdoc = html;
+  $('btnPreviewClose').focus();
 }
 function formatCode() {
   const e = ext(state.active); let lines = $('editor').value.split('\n'), depth = 0;
@@ -206,7 +210,7 @@ $('btnRedo').onclick = () => { $('editor').focus(); document.execCommand('redo')
 $('btnFormat').onclick = formatCode;
 $('btnComplete').onclick = complete;
 $('btnPreview').onclick = showPreview;
-$('btnPreviewClose').onclick = () => { $('previewPane').hidden = true; };
+$('btnPreviewClose').onclick = () => { $('previewPane').hidden = true; $('editor').focus(); };
 $('btnClearOut').onclick = () => out('');
 $('btnSearch').onclick = () => { $('searchBar').hidden = !$('searchBar').hidden; $('searchInput').focus(); };
 $('btnSearchClose').onclick = () => { $('searchBar').hidden = true; };

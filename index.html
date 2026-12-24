@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0b1020">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body data-theme="midnight">
 <header id="topbar">
@@ -66,13 +66,13 @@
     </section>
   </main>
   <section id="previewPane" hidden>
-    <div class="bottom-head"><span data-i18n="preview">معاينة</span><button id="btnPreviewClose" class="mini">✕</button></div>
+    <div class="bottom-head"><span data-i18n="preview">معاينة</span><button id="btnPreviewClose" class="mini">✕ رجوع للمحرر</button></div>
     <iframe id="previewFrame" sandbox="allow-scripts" title="preview"></iframe>
   </section>
 </div>
 <input type="file" id="fileInput" hidden multiple>
 <script src="csharp.js"></script>
 <script src="vendor/JSCPP.es5.min.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
