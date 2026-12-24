@@ -123,6 +123,7 @@ function render() {
   syncEditor();
   $('langBadge').textContent = (LANGS[ext(state.active)] || 'Text') + ' · ' + state.active;
   $('netBadge').textContent = navigator.onLine ? (ar ? '● متصل' : '● online') : (ar ? '● أوفلاين' : '● offline');
+  document.querySelectorAll('#langChips [data-open]').forEach(b=>b.classList.toggle('active',b.dataset.open===state.active));
   renderEngines(); save();
 }
 function syncEditor() {
@@ -175,8 +176,6 @@ function markErrorLine(msg) {
 }
 function out(text, err) { const o = $('output'); o.textContent = text; o.className = err ? 'err' : ''; const co = $('consoleOutput'); if (co) { co.textContent = text; co.className = err ? 'err' : ''; } }
 function openConsole() {
-  $('consoleStdin').value = $('stdin').value;
-  $('consoleInfo').textContent = state.active;
   $('consolePane').hidden = false;
 }
 function closeConsole() { $('consolePane').hidden = true; setPanel('editor'); $('editor').focus(); }
@@ -250,7 +249,7 @@ async function prepareEngine(which) {
 async function run() {
   const name = state.active, code = $('editor').value, input = $('stdin').value, e = ext(name);
   state.files[name] = code; save();
-  errorLine = 0; syncEditor(); $('btnRun').disabled = true; $('btnRunBig').disabled = true; $('btnConsoleRun').disabled = true; const t0 = performance.now(); if (e !== 'html') { out(''); openConsole(); }
+  errorLine = 0; syncEditor(); $('btnRun').disabled = true; const fab=$('btnRunFab'); if(fab)fab.disabled=true; const t0 = performance.now(); if (e !== 'html') { out(''); openConsole(); }
   try {
     let result = '';
     if (e === 'py') {
@@ -282,15 +281,14 @@ async function run() {
     } else {
       result = code;
     }
-    out(result || (state.lang === 'ar' ? '(لا إخراج)' : '(no output)'));
+    out(((result||'').replace(/\n?$/,'') ? (result.replace(/\n?$/,'')+'\n') : '') + '[Program finished]');
   } catch (err) {
     let msg = String(err && err.message || err);
     if (/must return a value/.test(msg)) msg += state.lang === 'ar' ? '\nتلميح: أضف return 0; في نهاية main()' : '\nHint: add return 0; at the end of main()';
-    out(markErrorLine(msg), true);
+    out(markErrorLine(msg)+'\n[Program finished]', true);
   } finally {
-    $('btnRun').disabled = false; $('btnRunBig').disabled = false; $('btnConsoleRun').disabled = false;
+    $('btnRun').disabled = false; const fab=$('btnRunFab'); if(fab)fab.disabled=false;
     $('runInfo').textContent = Math.round(performance.now() - t0) + ' ms';
-    $('consoleInfo').textContent = name + ' · ' + Math.round(performance.now() - t0) + ' ms';
   }
 }
 function jsSyntaxLine(code) {
@@ -377,11 +375,8 @@ document.addEventListener('click', ev => {
   if (t) openFile(t.dataset.tab);
 });
 $('btnRun').onclick = run;
-$('btnRunBig').onclick = run;
-$('btnConsoleRun').onclick = () => { $('stdin').value = $('consoleStdin').value; run(); };
+$('btnRunFab').onclick = run;
 $('btnConsoleBack').onclick = closeConsole;
-$('consoleStdin').addEventListener('input', () => { $('stdin').value = $('consoleStdin').value; });
-$('btnTools').onclick = () => document.body.classList.toggle('tools-open');
 document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openFile(b.dataset.open));
 $('btnLang').onclick = () => { state.lang = state.lang === 'ar' ? 'en' : 'ar'; render(); };
 $('themeSel').onchange = e => { state.theme = e.target.value; render(); };
@@ -445,5 +440,25 @@ $('fileInput').onchange = async ev => {
 };
 window.addEventListener('online', render); window.addEventListener('offline', render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+document.querySelectorAll('[data-proxy]').forEach(b=>b.onclick=()=>{const t=$(b.dataset.proxy); if(t)t.click(); if(b.dataset.proxy!=='btnPreview')setPanel('editor');});
+$('drawerStdin').addEventListener('input',()=>{$('stdin').value=$('drawerStdin').value;});
+$('stdin').addEventListener('input',()=>{$('drawerStdin').value=$('stdin').value;});
+document.querySelectorAll('#symbolBar [data-symbol]').forEach(b=>{
+  b.addEventListener('pointerdown',ev=>ev.preventDefault());
+  b.onclick=()=>{
+    const ta=$('editor'), sym=b.dataset.symbol, pairs={'{':'}','(' :')','[':']','"':'"',"'":"'",'<':'>'};
+    ta.focus();
+    if(sym==='Tab'){document.execCommand('insertText',false,'    ');}
+    else if(pairs[sym]){const s=ta.selectionStart,e=ta.selectionEnd,sel=ta.value.slice(s,e);
+      document.execCommand('insertText',false,sym+sel+pairs[sym]);
+      ta.setSelectionRange(s+1+sel.length,s+1+sel.length);}
+    else document.execCommand('insertText',false,sym);
+    state.files[state.active]=ta.value; errorLine=0; syncEditor(); save();
+  };
+});
+
+$('btnSettings').onclick=()=>setPanel(document.body.dataset.panel==='files'?'editor':'files');
+document.querySelectorAll('[data-theme-set]').forEach(b=>b.onclick=()=>{state.theme=b.dataset.themeSet;render();});
 render();
 setPanel('editor');

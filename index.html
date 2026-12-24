@@ -12,13 +12,13 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="محرر الأكواد">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body data-theme="midnight">
 <header id="topbar">
   <div class="brand"><span class="logo">&lt;/&gt;</span><div><strong id="appTitle">محرر الأكواد</strong><small id="appSub">أوفلاين كامل بعد أول تحميل</small></div></div>
   <div class="top-actions">
-    <button id="btnFiles" class="ghost" title="الملفات">☰</button>
+    <button id="btnFiles" class="ghost" title="الملفات">☰</button><button id="btnSettings" class="ghost" title="إعدادات" aria-label="إعدادات">⚙</button>
     <span id="netBadge" class="badge ok">●</span>
     <button id="btnLang" class="ghost" title="العربية / English">EN</button>
     <select id="themeSel" title="Theme">
@@ -36,16 +36,26 @@
       <button id="btnImport" class="mini" title="Import">⬆</button>
       <button id="btnExport" class="mini" title="Export project">⬇</button></span></div>
     <ul id="fileList"></ul>
+    <div class="side-head"><span>الأدوات</span></div>
+    <div id="drawerTools">
+      <button data-proxy="btnCopy">نسخ</button><button data-proxy="btnPaste">لصق</button><button data-proxy="btnCut">قص</button>
+      <button data-proxy="btnSelectAll">تحديد الكل</button><button data-proxy="btnUndo">تراجع</button><button data-proxy="btnRedo">إعادة</button>
+      <button data-proxy="btnFormat">تنسيق</button><button data-proxy="btnSearch">بحث واستبدال</button><button data-proxy="btnComplete">إكمال</button>
+      <button data-proxy="btnPreview">معاينة</button><button data-proxy="btnLang">EN / عربي</button>
+      <button data-proxy="btnFontMinus">A−</button><button data-proxy="btnFontPlus">A+</button>
+    </div>
+    <div class="side-head"><span>الثيم</span></div>
+    <div id="drawerThemes"><button data-theme-set="midnight">Midnight</button><button data-theme-set="dracula">Dracula</button><button data-theme-set="ocean">Ocean</button><button data-theme-set="sunset">Sunset</button><button data-theme-set="light">Light</button></div>
+    <label class="drawer-stdin">الإدخال (stdin)<textarea id="drawerStdin" dir="ltr" rows="2" placeholder="اكتب الإدخال قبل RUN"></textarea></label>
     <div class="side-head"><span data-i18n="engines">محركات أوفلاين</span></div>
     <div id="engines"></div>
     <p class="hint" id="sizeHint"></p>
   </aside>
   <main id="main">
     <div id="tabs"></div>
-    <div id="langChips">
-      <button data-open="main.py">🐍 Python</button><button data-open="main.cpp">C++</button>
-      <button data-open="Program.cs">C#</button><button data-open="index.html">HTML</button>
-      <button id="btnTools">⋯ أدوات</button><button id="btnRunBig">▶ RUN</button>
+    <div id="langChips" aria-label="languages">
+      <button data-open="main.py">Python</button><button data-open="main.cpp">C++</button>
+      <button data-open="Program.cs">C#</button><button data-open="main.js">JS</button><button data-open="index.html">HTML</button>
     </div>
     <div id="toolbar">
       <button id="btnCopy" class="ghost">نسخ</button><button id="btnPaste" class="ghost">لصق</button>
@@ -77,6 +87,8 @@
       <label class="stdin-label"><span data-i18n="stdin">الإدخال (stdin)</span>
         <textarea id="stdin" dir="ltr" rows="2" placeholder="5"></textarea></label>
     </section>
+    <div id="symbolBar" dir="ltr" aria-label="symbols"><button type="button" data-symbol="Tab">Tab</button><button type="button" data-symbol="{">{</button><button type="button" data-symbol="}">}</button><button type="button" data-symbol=":">:</button><button type="button" data-symbol=";">;</button><button type="button" data-symbol="&quot;">"</button><button type="button" data-symbol="'">'</button><button type="button" data-symbol="(">(</button><button type="button" data-symbol=")">)</button><button type="button" data-symbol="[">[</button><button type="button" data-symbol="]">]</button><button type="button" data-symbol="<">&lt;</button><button type="button" data-symbol=">">&gt;</button><button type="button" data-symbol="=">=</button><button type="button" data-symbol="+">+</button><button type="button" data-symbol="-">-</button><button type="button" data-symbol="*">*</button><button type="button" data-symbol="/">/</button><button type="button" data-symbol="%">%</button><button type="button" data-symbol="&">&amp;</button><button type="button" data-symbol="|">|</button><button type="button" data-symbol="!">!</button><button type="button" data-symbol="?">?</button><button type="button" data-symbol=".">.</button><button type="button" data-symbol=",">,</button><button type="button" data-symbol="_">_</button><button type="button" data-symbol="#">#</button><button type="button" data-symbol="$">$</button><button type="button" data-symbol="@">@</button><button type="button" data-symbol="\">\</button><button type="button" data-symbol="^">^</button><button type="button" data-symbol="~">~</button><button type="button" data-symbol="`">`</button></div>
+    <button id="btnRunFab" type="button" aria-label="RUN" title="RUN">▶</button>
   </main>
   <section id="previewPane" hidden>
     <div class="bottom-head"><span data-i18n="preview">معاينة</span><span><button id="btnPreviewRefresh" class="mini">↻ تحديث</button> <button id="btnPreviewClose" class="mini">✕ رجوع للمحرر</button></span></div>
@@ -84,14 +96,8 @@
   </section>
 </div>
 <section id="consolePane" hidden aria-label="output">
-  <div id="consoleHead">
-    <button id="btnConsoleBack">✕ رجوع للمحرر</button>
-    <span id="consoleInfo"></span>
-    <button id="btnConsoleRun">▶ RUN</button>
-  </div>
+  <div id="consoleHead"><button id="btnConsoleBack" aria-label="رجوع للمحرر" title="رجوع">←</button></div>
   <pre id="consoleOutput" dir="ltr"></pre>
-  <label id="consoleStdinWrap"><span>الإدخال (stdin)</span>
-    <textarea id="consoleStdin" dir="ltr" rows="2" placeholder="اكتب الإدخال هنا ثم RUN"></textarea></label>
 </section>
 <nav id="mobileNav">
   <button data-panel="editor" class="active">✎<span>المحرر</span></button>
@@ -103,6 +109,6 @@
 <input type="file" id="fileInput" hidden multiple>
 <script src="csharp.js"></script>
 <script src="vendor/JSCPP.es5.min.js"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
