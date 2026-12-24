@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="محرر الأكواد">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body data-theme="midnight">
 <header id="topbar">
@@ -40,59 +40,65 @@
     <button id="btnRun" class="run">▶ <span data-i18n="run">تشغيل</span></button>
   </div>
 </header>
+<div id="drawerBackdrop" hidden></div>
 <div id="layout">
-  <aside id="sidebar" aria-label="القائمة الجانبية والإعدادات">
-    <div id="drawerHead"><strong id="drawerFile">main.py</strong><small id="drawerLine">Line: 1/1</small></div>
-    <div class="side-section"><div class="side-head"><span>📁 ملف · File</span>
-      <span><button id="btnNewFile" class="mini" title="New file">＋</button>
-      <button id="btnImport" class="mini" title="Open / Import">⬆</button>
-      <button id="btnExport" class="mini" title="Export project">⬇</button></span></div>
+  <aside id="sidebar" aria-label="الإعدادات">
+    <div id="drawerTop"><div><strong>⚙ الإعدادات</strong><small>Settings · كل حاجة مرتبة هنا</small></div><button id="btnDrawerClose" aria-label="إغلاق الإعدادات">✕</button></div>
+    <div id="drawerHead"><span class="set-ico big">&lt;/&gt;</span><div><strong id="drawerFile">main.py</strong><small id="drawerLine">Line: 1/1</small></div></div>
+    <div class="side-section"><div class="side-head"><span>💾 حفظ وملفات · Save & Files</span></div><div class="drawer-menu">
+      <button class="set-row" id="btnNewFile"><span class="set-ico">＋</span><span class="set-txt"><b>New · جديد</b><small>ملف جديد</small></span><span class="set-end">›</span></button>
+      <button class="set-row" id="btnImport"><span class="set-ico">📂</span><span class="set-txt"><b>Open · فتح</b><small>استيراد ملف من الهاتف</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-file-action="save"><span class="set-ico">💾</span><span class="set-txt"><b>Save · حفظ</b><small>تنزيل الملف الحالي</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-file-action="saveas"><span class="set-ico">🗂</span><span class="set-txt"><b>Save as · حفظ باسم</b><small>نسخة باسم جديد</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-file-action="close"><span class="set-ico">✕</span><span class="set-txt"><b>Close · إغلاق</b><small>يبقى في الأخيرة</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-file-action="upgrade"><span class="set-ico">⬆</span><span class="set-txt"><b>Upgrade to project</b><small>ترقية لمشروع</small></span><span class="set-end">›</span></button>
+    </div>
+    <div class="menu-label">🕘 Recent files · الأخيرة</div><div id="recentListSide"></div>
+    <div class="menu-label">📄 كل الملفات · All files</div><ul id="fileList"></ul></div>
+    <div class="side-section"><div class="side-head"><span>▶ تشغيل ومعاينة · Run & Preview</span></div><div class="drawer-menu">
+      <button class="set-row" data-proxy="btnRun"><span class="set-ico">▶</span><span class="set-txt"><b>RUN · تشغيل</b><small>فوري، والخطأ في المحرر</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-proxy="btnPreview"><span class="set-ico">👁</span><span class="set-txt"><b>معاينة · Preview</b><small>معاينة HTML الحقيقية</small></span><span class="set-end">›</span></button>
+    </div>
+    <label class="drawer-stdin">⌨ الإدخال (stdin)<textarea id="drawerStdin" dir="ltr" rows="2" placeholder="اكتب الإدخال قبل RUN"></textarea></label></div>
+    <div class="side-section"><div class="side-head"><span>✎ محرر · Editor</span></div><div class="drawer-menu">
+      <button class="set-row" data-proxy="btnCopy"><span class="set-ico">⧉</span><span class="set-txt"><b>نسخ · Copy</b><small>نسخ المحدد أو الكل</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-proxy="btnPaste"><span class="set-ico">📋</span><span class="set-txt"><b>لصق · Paste</b><small>لصق من الحافظة</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-proxy="btnCut"><span class="set-ico">✂</span><span class="set-txt"><b>قص · Cut</b><small>قص المحدد</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-proxy="btnSelectAll"><span class="set-ico">☰</span><span class="set-txt"><b>تحديد الكل · Select all</b><small>تحديد الكود كله</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-proxy="btnUndo"><span class="set-ico">↩</span><span class="set-txt"><b>تراجع · Undo</b><small>رجوع خطوة</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-proxy="btnRedo"><span class="set-ico">↪</span><span class="set-txt"><b>إعادة · Redo</b><small>تقدم خطوة</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-proxy="btnFormat"><span class="set-ico">≡</span><span class="set-txt"><b>تنسيق · Format</b><small>ترتيب المسافات</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-proxy="btnSearch"><span class="set-ico">🔍</span><span class="set-txt"><b>بحث واستبدال</b><small>Search & replace</small></span><span class="set-end">›</span></button>
+      <button class="set-row" data-proxy="btnComplete"><span class="set-ico">✦</span><span class="set-txt"><b>إكمال · Complete</b><small>اقتراحات الكود</small></span><span class="set-end">›</span></button>
+    </div></div>
+    <div class="side-section"><div class="side-head"><span>🎨 مظهر · Appearance</span></div>
+      <div class="menu-label">الثيم · Theme</div>
+      <div id="drawerThemes">
+        <button data-theme-set="midnight"><span class="sw" style="background:linear-gradient(135deg,#121a33,#00d4ff)"></span>Midnight</button>
+        <button data-theme-set="dracula"><span class="sw" style="background:linear-gradient(135deg,#343746,#ff79c6)"></span>Dracula</button>
+        <button data-theme-set="ocean"><span class="sw" style="background:linear-gradient(135deg,#07304a,#90e0ef)"></span>Ocean</button>
+        <button data-theme-set="sunset"><span class="sw" style="background:linear-gradient(135deg,#341842,#ffb26b)"></span>Sunset</button>
+        <button data-theme-set="light"><span class="sw" style="background:linear-gradient(135deg,#ffffff,#5b4bff)"></span>Light</button>
+      </div>
       <div class="drawer-menu">
-        <button data-file-action="new">🆕 New <span>جديد</span></button>
-        <button data-file-action="open">📂 Open <span>فتح</span></button>
-        <button data-file-action="save">💾 Save <span>حفظ</span></button>
-        <button data-file-action="saveas">💾 Save as <span>حفظ باسم</span></button>
-        <button data-file-action="close">✕ Close <span>إغلاق</span></button>
-        <button data-file-action="upgrade">⬆ Upgrade to project <span>ترقية لمشروع</span></button>
-      </div>
-      <div class="menu-label">Recent files · الأخيرة</div>
-      <div id="recentListSide"></div>
-      <ul id="fileList"></ul>
+        
+        <div class="set-row static"><span class="set-ico">A</span><span class="set-txt"><b>حجم الخط · Font</b><small>تكبير وتصغير الكود</small></span><span class="stepper"><button data-proxy="btnFontMinus" aria-label="خط أصغر">−</button><b id="fontVal">15</b><button data-proxy="btnFontPlus" aria-label="خط أكبر">＋</button></span></div>
+      </div></div>
+    <div class="side-section"><div class="side-head"><span data-i18n="engines">⚙ أوفلاين ومحركات · Offline & Engines</span></div>
+      <p class="hint">التشغيل الخفيف فوري بلا تنزيل. المحرك الكامل اختياري: تنزيل مرة واحدة ثم أوفلاين.</p>
+      <div id="engines"></div><p class="hint" id="sizeHint"></p></div>
+    <div class="side-section"><div class="side-head"><span>🌐 لغة وحول · Language & About</span></div><div class="drawer-menu">
+      <button class="set-row" data-file-action="save"><span class="set-ico">✓</span><span class="set-txt"><b>حفظ الآن · Save now</b><small>حفظ تلقائي شغال</small></span><span class="set-end">›</span></button>
+      <button class="set-row" id="btnExport"><span class="set-ico">⬇</span><span class="set-txt"><b>تصدير المشروع · Export</b><small>نسخة احتياطية JSON</small></span><span class="set-end">›</span></button>
+      <button class="set-row" id="btnImport2"><span class="set-ico">⬆</span><span class="set-txt"><b>استيراد · Import</b><small>فتح ملف أو مشروع</small></span><span class="set-end">›</span></button>
+    <button class="set-row" data-proxy="btnLang"><span class="set-ico">🌐</span><span class="set-txt"><b>اللغة · Language</b><small>عربي / English</small></span><span class="set-end" id="langVal">عربي</span></button>
+      <div class="set-row static"><span class="set-ico">⚡</span><span class="set-txt"><b>كل اللغات فورية</b><small>Python · C++ · C# · JS · HTML</small></span><span class="set-end">✓</span></div>
+      <div class="set-row static"><span class="set-ico">⛔</span><span class="set-txt"><b>الخطأ لحظي في المحرر</b><small>Error + تظليل السطر الغلط</small></span><span class="set-end">✓</span></div>
+      <div class="set-row static"><span class="set-ico">ℹ</span><span class="set-txt"><b>حول · About</b><small>محرر أكواد أوفلاين · v13</small></span><span class="set-end" id="aboutNet">●</span></div>
     </div>
-    <div class="side-section"><div class="side-head"><span>▶ تشغيل · Run</span></div>
-      <div class="drawer-menu">
-        <button data-proxy="btnRun">▶ RUN <span>تشغيل</span></button>
-        <button data-proxy="btnPreview">👁 معاينة <span>Preview</span></button>
-      </div>
-      <label class="drawer-stdin">الإدخال (stdin)<textarea id="drawerStdin" dir="ltr" rows="2" placeholder="اكتب الإدخال قبل RUN"></textarea></label>
-    </div>
-    <div class="side-section"><div class="side-head"><span>✎ تحرير · Edit</span></div>
-      <div id="drawerTools">
-        <button data-proxy="btnCopy">نسخ</button><button data-proxy="btnPaste">لصق</button><button data-proxy="btnCut">قص</button>
-        <button data-proxy="btnSelectAll">تحديد الكل</button><button data-proxy="btnUndo">تراجع</button><button data-proxy="btnRedo">إعادة</button>
-        <button data-proxy="btnFormat">تنسيق</button><button data-proxy="btnSearch">بحث واستبدال</button><button data-proxy="btnComplete">إكمال</button>
-      </div>
-    </div>
-    <div class="side-section"><div class="side-head"><span>🎨 مظهر · View</span></div>
-      <div id="drawerThemes"><button data-theme-set="midnight">Midnight</button><button data-theme-set="dracula">Dracula</button><button data-theme-set="ocean">Ocean</button><button data-theme-set="sunset">Sunset</button><button data-theme-set="light">Light</button></div>
-      <div class="drawer-menu">
-        <button data-proxy="btnLang">🌐 EN / عربي</button>
-        <button data-proxy="btnFontMinus">A− خط أصغر</button>
-        <button data-proxy="btnFontPlus">A+ خط أكبر</button>
-      </div>
-    </div>
-    <div class="side-section"><div class="side-head"><span data-i18n="engines">⚙ محركات أوفلاين · Engines</span></div>
-      <div id="engines"></div>
-      <p class="hint" id="sizeHint"></p>
-    </div>
-    <div class="side-section"><div class="side-head"><span>⚙ إعدادات · Settings</span></div>
-      <div class="drawer-menu">
-        <button data-file-action="save">💾 حفظ الآن <span>Save now</span></button>
-        <button id="btnExport2">⬇ تصدير المشروع <span>Export</span></button>
-        <button id="btnImport2">⬆ استيراد <span>Import</span></button>
-      </div>
-      <p class="hint" id="drawerHint">الحفظ تلقائي بعد أول تحميل · أوفلاين كامل للمحرر والتشغيل الخفيف</p>
-    </div>
+    <div class="side-section danger-zone"><div class="side-head"><span>🗑 حذف · Delete</span></div><div class="drawer-menu">
+      <button class="set-row danger" id="btnDeleteCurrent"><span class="set-ico">🗑</span><span class="set-txt"><b>حذف الملف الحالي</b><small>منفصل وبطلب تأكيد</small></span><span class="set-end">›</span></button>
+    </div><p class="hint" id="drawerHint">الحفظ تلقائي بعد أول تحميل · أوفلاين كامل للمحرر والتشغيل الخفيف</p></div>
   </aside>
   <main id="main">
     <div id="tabs"></div>
@@ -152,9 +158,9 @@
 </nav>
 <input type="file" id="fileInput" hidden multiple>
 <div id="toast" hidden role="status"></div>
-<script src="python.js?v=12"></script>
-<script src="cpp.js?v=12"></script>
-<script src="csharp.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="python.js?v=13"></script>
+<script src="cpp.js?v=13"></script>
+<script src="csharp.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

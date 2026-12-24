@@ -155,7 +155,7 @@ function render() {
   $('appTitle').textContent = ar ? 'محرر الأكواد' : 'Code Editor';
   $('appSub').textContent = ar ? 'أوفلاين كامل بعد أول تحميل' : 'Fully offline after first load';
   document.querySelectorAll('[data-i18n]').forEach(el => {
-    const m = { run: ['تشغيل', 'Run'], files: ['الملفات', 'Files'], engines: ['محركات أوفلاين', 'Offline engines'], format: ['تنسيق', 'Format'], search: ['بحث', 'Search'], complete: ['إكمال', 'Complete'], preview: ['معاينة', 'Preview'], output: ['الإخراج', 'Output'], stdin: ['الإدخال (stdin)', 'Input (stdin)'] };
+    const m = { run: ['تشغيل', 'Run'], files: ['الملفات', 'Files'], engines: ['⚙ أوفلاين ومحركات · Offline & Engines', '⚙ Offline & Engines'], format: ['تنسيق', 'Format'], search: ['بحث', 'Search'], complete: ['إكمال', 'Complete'], preview: ['معاينة', 'Preview'], output: ['الإخراج', 'Output'], stdin: ['الإدخال (stdin)', 'Input (stdin)'] };
     if (m[el.dataset.i18n]) el.textContent = m[el.dataset.i18n][ar ? 0 : 1];
   });
   const sig = Object.keys(state.files).sort().join('|') + '#' + state.open.join('|') + '#' + state.active;
@@ -182,6 +182,10 @@ function render() {
   const df=$('drawerFile'), dl=$('drawerLine');
   if(df) df.textContent = (state.project ? state.project + ' / ' : '') + state.active;
   if(dl) dl.textContent = 'Line: 1/' + _lines.length + ' · ' + (LANGS[ext(state.active)] || 'Text');
+  document.querySelectorAll('[data-theme-set]').forEach(b => b.classList.toggle('active', b.dataset.themeSet === state.theme));
+  const fv = $('fontVal'); if (fv) fv.textContent = state.font;
+  const lv = $('langVal'); if (lv) lv.textContent = ar ? 'عربي' : 'EN';
+  const an = $('aboutNet'); if (an) an.textContent = navigator.onLine ? '● متصل' : '● أوفلاين';
   renderRecent();
   save();
 }
@@ -531,6 +535,7 @@ function setPanel(name) {
   document.body.dataset.panel = name;
   document.querySelectorAll('#mobileNav button').forEach(b => b.classList.toggle('active', b.dataset.panel === name));
   if (name !== 'preview') $('previewPane').hidden = true;
+  const bd = $('drawerBackdrop'); if (bd) bd.hidden = !(name === 'files' || name === 'engines');
 }
 function formatCode() {
   if (_win) { out(state.lang === 'ar' ? 'ملف ضخم: التنسيق متوقف لحماية السرعة.' : 'Huge file: format disabled for speed.'); return; }
@@ -655,7 +660,7 @@ $('btnNewFile').onclick = () => {
 };
 $('btnExport').onclick = () => {
   const blob = new Blob([JSON.stringify({ app: 'code-editor-offline', files: state.files }, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'code-project.json'; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'code-project.json'; a.click(); toast(state.lang==='ar'?'⬇ اتصدّر المشروع':'⬇ Project exported');
 };
 $('btnImport').onclick = () => $('fileInput').click();
 $('fileInput').onchange = async ev => {
@@ -676,7 +681,13 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-document.querySelectorAll('[data-proxy]').forEach(b=>b.onclick=()=>{const t=$(b.dataset.proxy); if(t)t.click(); if(b.dataset.proxy!=='btnPreview')setPanel('editor');});
+document.querySelectorAll('[data-proxy]').forEach(b=>b.onclick=()=>{
+  const id=b.dataset.proxy, t=$(id); if(t)t.click();
+  if (['btnLang','btnFontMinus','btnFontPlus','btnPreview'].includes(id)) return; /* stay / preview */
+  setPanel('editor');
+  const labels={btnCopy:'✓ اتنسخ',btnPaste:'✓ اتلصق',btnCut:'✓ اتقص',btnSelectAll:'✓ اتحدد الكل',btnUndo:'↩ تراجع',btnRedo:'↪ إعادة',btnFormat:'✓ اتنسق'};
+  if (labels[id]) toast(labels[id]);
+});
 $('drawerStdin').addEventListener('input',()=>{$('stdin').value=$('drawerStdin').value;});
 $('stdin').addEventListener('input',()=>{$('drawerStdin').value=$('stdin').value;});
 document.querySelectorAll('#symbolBar [data-symbol]').forEach(b=>{
@@ -695,6 +706,8 @@ document.querySelectorAll('#symbolBar [data-symbol]').forEach(b=>{
   };
 });
 
+const _dc=$('btnDrawerClose'); if(_dc)_dc.onclick=()=>setPanel('editor');
+const _bd=$('drawerBackdrop'); if(_bd)_bd.onclick=()=>setPanel('editor');
 $('btnSettings').onclick=()=>{const open=document.body.dataset.panel!=='files';setPanel(open?'files':'editor');if(open)renderEngines();};
 document.querySelectorAll('[data-theme-set]').forEach(b=>b.onclick=()=>{state.theme=b.dataset.themeSet;render();});
 render();
@@ -770,3 +783,17 @@ const _exp2 = $('btnExport2'), _imp2 = $('btnImport2');
 if (_exp2) _exp2.onclick = () => $('btnExport').click();
 if (_imp2) _imp2.onclick = () => $('fileInput').click();
 renderRecent();
+
+const _delCur = $('btnDeleteCurrent');
+if (_delCur) _delCur.onclick = () => {
+  const name = state.active, ar = state.lang === 'ar';
+  if (!confirm((ar ? 'حذف الملف الحالي نهائيًا؟ ' : 'Delete current file permanently? ') + name)) return;
+  delete state.files[name];
+  state.open = state.open.filter(x => x !== name);
+  state.recent = (state.recent || []).filter(x => x !== name);
+  if (!Object.keys(state.files).length) state.files = { ...TEMPLATES };
+  state.active = Object.keys(state.files)[0];
+  if (!state.open.length) state.open = [state.active];
+  dirtyFiles.add(state.active); saveNow(); clearError(); render(); setPanel('editor');
+  toast((ar ? '🗑 اتحذف ' : '🗑 Deleted ') + name);
+};

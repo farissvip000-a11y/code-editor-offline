@@ -190,3 +190,50 @@ button{touch-action:manipulation}
 /* Instant inline Error: stay in editor, red banner + red line (Fariss) */
 #errorBanner{margin:6px 8px 0;padding:11px 13px;border:1px solid #ff2d55;border-inline-start:5px solid #ff2d55;border-radius:12px;background:rgba(255,45,85,.16);color:#ffd7de;font-weight:800;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left}
 .err-line{display:block;background:rgba(255,45,85,.42)!important;box-shadow:inset 4px 0 0 #ff2d55;border-radius:3px}
+
+/* v13 Settings 10/10: vertical cards, icon rows, no clutter (Fariss 6/10 fix) */
+#drawerBackdrop{position:fixed;inset:0;z-index:29;background:rgba(0,0,0,.55)}
+#sidebar{scrollbar-width:thin}
+#drawerTop{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 2px 12px}
+#drawerTop strong{font-size:21px;display:block}
+#drawerTop small{color:var(--muted)}
+#btnDrawerClose{width:48px;height:48px;border-radius:50%;font-size:19px;font-weight:900;background:var(--panel);border:1px solid var(--border);color:var(--text)}
+#drawerHead{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,var(--panel),var(--panel2));border:1px solid var(--border);border-radius:16px;padding:13px;margin-bottom:12px}
+#drawerHead strong{font-size:16px}
+.side-section{background:var(--panel2);border:1px solid var(--border);border-radius:16px;padding:10px;margin-bottom:12px}
+.side-section .side-head{font-size:14px;color:var(--text);margin:2px 4px 8px}
+.set-row{display:flex!important;align-items:center;gap:12px;width:100%;text-align:start;background:var(--panel)!important;border:1px solid var(--border)!important;border-radius:13px!important;padding:9px 11px!important;min-height:58px!important;margin-bottom:7px;color:var(--text)}
+.set-row:last-child{margin-bottom:0}
+.set-row:active{border-color:var(--accent2)!important;transform:scale(.99)}
+.set-ico{flex:0 0 40px;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:11px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:18px;font-weight:900}
+.set-ico.big{flex-basis:46px;width:46px;height:46px;font-family:ui-monospace,monospace;font-size:16px}
+.set-txt{flex:1;min-width:0}.set-txt b{display:block;font-size:15px;line-height:1.35}
+.set-txt small{display:block;color:var(--muted);font-size:12px;line-height:1.4}
+.set-end{color:var(--muted);font-size:19px;font-weight:800}
+.stepper{display:flex;align-items:center;gap:7px}
+.stepper button{width:44px;height:44px;border-radius:12px;font-size:20px;font-weight:900;background:var(--panel2);border:1px solid var(--border);color:var(--text)}
+.stepper b{min-width:26px;text-align:center;font-family:ui-monospace,monospace}
+#drawerThemes{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:9px}
+#drawerThemes button{display:flex;align-items:center;gap:9px;min-height:52px;border-radius:13px;background:var(--panel);border:1px solid var(--border);color:var(--text);font-weight:700;padding:8px 10px;text-align:start}
+#drawerThemes button.active{border-color:var(--accent2);box-shadow:inset 0 0 0 1px var(--accent2)}
+#drawerThemes button.active::after{content:"✓";margin-inline-start:auto;color:#2ee6a8;font-weight:900}
+.sw{flex:0 0 30px;width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.35)}
+#fileList li{min-height:48px;align-items:center;background:var(--panel);border:1px solid var(--border);margin-bottom:6px;border-radius:12px}
+#recentListSide button{min-height:48px;background:var(--panel);border:1px solid var(--border);margin-bottom:6px}
+.engine{border-radius:14px;background:var(--panel)}
+.engine button{min-height:50px;border-radius:12px;font-weight:800;background:linear-gradient(135deg,#16c784,#0aa06e);color:#fff;border:0}
+.drawer-stdin textarea{min-height:52px;border-radius:12px}
+@media(max-width:760px){
+  #sidebar{width:min(88vw,340px);background:var(--bg);padding:12px 11px calc(18px + env(safe-area-inset-bottom));z-index:35}
+}
+/* ChatGPT settings prompt: 48-52px rows, 44px touch, visible states */
+.set-row{min-height:52px!important;padding:6px 10px!important}
+.set-ico{flex-basis:38px;width:38px;height:38px}
+#sidebar button{min-height:44px}
+#sidebar button:disabled{opacity:.45;filter:grayscale(.4)}
+#sidebar button:active{outline:2px solid var(--accent2);outline-offset:1px}
+.danger-zone{border-color:rgba(255,45,85,.55)!important}
+.set-row.danger{border-color:rgba(255,45,85,.55)!important}
+.set-row.danger .set-ico{background:linear-gradient(135deg,#ff2d55,#c9184a)}
+#fileList .del{color:#ff5c7a;font-size:17px;min-width:44px;min-height:44px}
+@media(max-width:340px){#sidebar{width:94vw}.set-txt small{display:none}.set-row{min-height:48px!important}}
