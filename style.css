@@ -186,3 +186,7 @@ button{touch-action:manipulation}
   #btnFiles{display:block!important;background:var(--panel);border:1px solid var(--border);color:#fff;font-size:15px;font-weight:800;min-width:76px;min-height:48px;border-radius:12px;padding:8px 10px}
   #sidebar{padding:10px 10px calc(20px + env(safe-area-inset-bottom))}
 }
+
+/* Instant inline Error: stay in editor, red banner + red line (Fariss) */
+#errorBanner{margin:6px 8px 0;padding:11px 13px;border:1px solid #ff2d55;border-inline-start:5px solid #ff2d55;border-radius:12px;background:rgba(255,45,85,.16);color:#ffd7de;font-weight:800;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left}
+.err-line{display:block;background:rgba(255,45,85,.42)!important;box-shadow:inset 4px 0 0 #ff2d55;border-radius:3px}

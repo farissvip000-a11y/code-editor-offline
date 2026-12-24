@@ -209,7 +209,7 @@ function queueSync() { if (!_syncQueued) { _syncQueued = true; requestAnimationF
 function openFile(name) {
   if (!(name in state.files)) return;
   state.recent = [name, ...(state.recent || []).filter(x => x !== name)].slice(0, 8);
-  state.active = name; if (!state.open.includes(name)) state.open.push(name); render(); if (window.innerWidth <= 760) setPanel('editor'); $('editor').focus();
+  state.active = name; if (!state.open.includes(name)) state.open.push(name); clearError(); render(); if (window.innerWidth <= 760) setPanel('editor'); $('editor').focus();
 }
 async function engineCached() {
   if (!('caches' in window)) return false;
@@ -233,21 +233,98 @@ async function renderEngines() {
 
 }
 function parseErrorLine(msg) {
-  const pats = [/File "[^"]*", line (\d+)/, /\bline (\d+)\b/i, /\.\w+:(\d+)(?::\d+)?:?\s*(?:error|fatal)/i, /\((\d+),\d+\):\s*error/i, /<anonymous>:(\d+)/, /:(\d+):\d+:/];
-  for (const re of pats) { const m = String(msg).match(re); if (m) return parseInt(m[1], 10); }
+  const text = String(msg || '');
+  const files = [...text.matchAll(/File "[^"]*", line (\d+)/g)];
+  if (files.length) return parseInt(files[files.length - 1][1], 10);
+  const pats = [/SyntaxError line (\d+)/, /\((\d+),\d+\)\s*:\s*(?:error|warning)/i,
+    /\.\w+:(\d+)(?::\d+)?:?\s*(?:error|fatal)/i, /<anonymous>:(\d+)/,
+    /\bline (\d+)\b/i, /:(\d+):\d+:/];
+  for (const re of pats) { const m = text.match(re); if (m) return parseInt(m[1], 10); }
   return 0;
 }
-function markErrorLine(msg) {
-  errorLine = parseErrorLine(msg);
+function locateErrorLine(msg, code, e) {
+  const lines = String(code || '').split('\n');
+  const text = String(msg || '');
+  /* Undefined name: point at its use in the source (exact for C++/C#/JS). */
+  const undef = text.match(/(?:ReferenceError:\s*)?([A-Za-z_]\w*) is not defined/) ||
+    text.match(/name '([A-Za-z_]\w*)' is not defined/);
+  if (undef) {
+    const re = new RegExp('\\b' + undef[1] + '\\b');
+    const i = lines.findIndex(l => re.test(l) && !new RegExp('^\\s*(?:int|double|float|char|bool|string|var|let|const|long|auto)\\s+' + undef[1] + '\\b').test(l));
+    if (i >= 0) return i + 1;
+  }
+  const parsed = parseErrorLine(text);
+  if (parsed && parsed <= lines.length) return parsed;
+  /* Unbalanced { } ( ) [ ] — first unmatched opener / bad closer. */
+  if (/unbalanced|unexpected|expected|syntax/i.test(text)) {
+    const stack = [], pairs = { '}': '{', ')': '(', ']': '[' };
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i].replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '').replace(/\/\/.*$/, '');
+      for (const c of l) {
+        if ('{(['.includes(c)) stack.push([c, i + 1]);
+        else if ('})]'.includes(c)) {
+          if (!stack.length || stack[stack.length - 1][0] !== pairs[c]) return i + 1;
+          stack.pop();
+        }
+      }
+    }
+    if (stack.length) return stack[0][1];
+  }
+  /* Missing semicolon / colon heuristics — only used after a real error. */
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i].trim();
+    if (!l || l.startsWith('//') || l.startsWith('#')) continue;
+    if (e === 'py') {
+      if (/^(if|elif|else|for|while|def|class|try|except|finally|with)\b/.test(l) && !l.endsWith(':')) return i + 1;
+    } else if (['cpp','cc','cxx','cs','js'].includes(e)) {
+      if (/^(cout|cin|Console\.|return\b|printf\s*\(|console\.)/.test(l) && !/[;{}]$/.test(l)) return i + 1;
+      if (/^(int|double|float|char|bool|string|long|var|let|const|auto)\b[^=;{}]*=[^;{}]+$/.test(l)) return i + 1;
+    }
+  }
+  const pos = text.match(/position (\d+)/i);
+  if (pos) return String(code).slice(0, +pos[1]).split('\n').length;
+  return parsed || 0;
+}
+function clearError() {
+  errorLine = 0;
+  const b = $('errorBanner'); if (b) { b.hidden = true; b.textContent = ''; }
+}
+function markErrorLine(msg, code, e) {
+  errorLine = locateErrorLine(msg, code || state.files[state.active] || '', e || ext(state.active));
   if (!errorLine) { syncEditor(); return msg; }
-  const ar = state.lang === 'ar';
-  const lh = parseFloat(getComputedStyle($('editor')).lineHeight) || 23;
+  const lh = state.font * 1.55;
   if (_win && (errorLine - 1 < _win.start || errorLine - 1 >= _win.start + _win.count)) {
     _win = { start: Math.max(0, Math.min(_lines.length - 500, errorLine - 10)), count: 500 };
     $('editor').value = _lines.slice(_win.start, _win.start + _win.count).join('\n');
   }
-  $('editor').scrollTop = Math.max(0, (errorLine - 3 - (_win ? _win.start : 0)) * lh); syncEditor();
-  return (ar ? '⚠ خطأ في السطر ' + errorLine + ' (مميز بالأحمر في المحرر)\n' : '⚠ Error on line ' + errorLine + ' (highlighted in red)\n') + msg;
+  $('editor').scrollTop = Math.max(0, (errorLine - 3 - (_win ? _win.start : 0)) * lh);
+  syncEditor();
+  return msg;
+}
+/* Fariss rule: on error NEVER go to the black screen. Stay in the editor,
+   show Error instantly and highlight the wrong line in red. */
+function showError(msg, code, e) {
+  $('consolePane').hidden = true;
+  setPanel('editor');
+  const clean = String(msg || 'Unknown error').split('\n').filter(l => !/^\s+at\s/.test(l)).join('\n').trim();
+  markErrorLine(clean, code, e);
+  const ar = state.lang === 'ar';
+  const head = errorLine
+    ? '⛔ Error — ' + (ar ? 'خطأ في السطر ' : 'error on line ') + errorLine
+    : '⛔ Error' + (ar ? ' — خطأ في الكود' : '');
+  const banner = $('errorBanner');
+  if (banner) { banner.textContent = head + '\n' + clean; banner.hidden = false; }
+  out(head + '\n' + clean, true);
+  const ta = $('editor');
+  ta.focus();
+  if (errorLine) {
+    const local = errorLine - 1 - (_win ? _win.start : 0);
+    const ls = ta.value.split('\n');
+    if (local >= 0 && local < ls.length) {
+      let at = 0; for (let i = 0; i < local; i++) at += ls[i].length + 1;
+      try { ta.setSelectionRange(at, at + ls[local].length); } catch (_) {}
+    }
+  }
 }
 function out(text, err) { const o = $('output'); o.textContent = text; o.className = err ? 'err' : ''; const co = $('consoleOutput'); if (co) { co.textContent = text; co.className = err ? 'err' : ''; } }
 function openConsole() {
@@ -364,8 +441,8 @@ async function run() {
   materialize();
   const name = state.active, code = _win ? state.files[name] : $('editor').value, input = $('stdin').value, e = ext(name);
   state.files[name] = code; dirtyFiles.add(name);
-  if (errorLine) { errorLine = 0; syncEditor(); }
-  $('btnRun').disabled = true; const fab=$('btnRunFab'); if(fab)fab.disabled=true; const t0 = performance.now(); if (e !== 'html') { out(''); openConsole(); }
+  clearError(); syncEditor();
+  $('btnRun').disabled = true; const fab=$('btnRunFab'); if(fab)fab.disabled=true; const t0 = performance.now(); out(''); /* black screen only after success */
   try {
     let result = '';
     if (e === 'py') {
@@ -397,11 +474,12 @@ async function run() {
     } else {
       result = code;
     }
+    if (e !== 'html') openConsole();
     out(((result||'').replace(/\n?$/,'') ? (result.replace(/\n?$/,'')+'\n') : '') + '[Program finished]');
   } catch (err) {
     let msg = String(err && err.message || err);
     if (/must return a value/.test(msg)) msg += state.lang === 'ar' ? '\nتلميح: أضف return 0; في نهاية main()' : '\nHint: add return 0; at the end of main()';
-    out(markErrorLine(msg)+'\n[Program finished]', true);
+    showError(msg, code, e); /* stay in editor: Error + red line, no black screen */
   } finally {
     $('btnRun').disabled = false; const fab=$('btnRunFab'); if(fab)fab.disabled=false;
     $('runInfo').textContent = Math.round(performance.now() - t0) + ' ms'; save();
@@ -481,7 +559,7 @@ $('editor').addEventListener('input', () => {
     const wl = $('editor').value.split('\n');
     _lines.splice(_win.start, _win.count, ...wl); _win.count = wl.length;
   } else state.files[state.active] = $('editor').value;
-  errorLine = 0; queueSync(); save(state.active);
+  clearError(); queueSync(); save(state.active);
 });
 let _shifting = false;
 function shiftWindow(delta) {
@@ -550,7 +628,7 @@ $('btnPreviewClose').onclick = () => { setPanel('editor'); $('editor').focus(); 
 $('btnPreviewRefresh').onclick = showPreview;
 $('btnFiles').onclick = () => setPanel(document.body.dataset.panel === 'files' ? 'editor' : 'files');
 document.querySelectorAll('#mobileNav button').forEach(b => b.onclick = () => { if (b.dataset.panel === 'preview') showPreview(); else if (b.dataset.panel === 'output') { setPanel('output'); openConsole(); } else setPanel(b.dataset.panel); });
-$('btnClearOut').onclick = () => out('');
+$('btnClearOut').onclick = () => { clearError(); syncEditor(); out(''); };
 $('btnSearch').onclick = () => { document.body.classList.remove('tools-open'); $('searchBar').hidden = !$('searchBar').hidden; $('searchInput').focus(); };
 $('btnSearchClose').onclick = () => { $('searchBar').hidden = true; };
 $('btnFindNext').onclick = () => {
@@ -608,7 +686,7 @@ document.querySelectorAll('#symbolBar [data-symbol]').forEach(b=>{
     else document.execCommand('insertText',false,sym);
     if (_win) { const wl = ta.value.split('\n'); _lines.splice(_win.start, _win.count, ...wl); _win.count = wl.length; }
     else state.files[state.active]=ta.value;
-    errorLine=0; queueSync(); save(state.active);
+    clearError(); queueSync(); save(state.active);
   };
 });
 
