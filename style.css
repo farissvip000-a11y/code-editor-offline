@@ -117,31 +117,31 @@ button:hover{border-color:var(--accent)} .run{background:linear-gradient(135deg,
 #drawerTools button{min-height:44px}.drawer-stdin{display:block;color:var(--muted);font-size:13px;margin:10px 0}
 .drawer-stdin textarea{display:block;width:100%;margin-top:5px;background:var(--code);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:9px;font-family:ui-monospace,monospace}
 @media(max-width:760px){
-  #topbar{background:#263238;border:0;padding:6px 8px;min-height:56px}
+  #topbar{background:linear-gradient(90deg,var(--panel),var(--panel2));border-bottom:1px solid var(--border);border:0;padding:6px 8px;min-height:56px}
   .brand small,.brand strong,.logo,.top-actions .run,#btnLang,#themeSel,#netBadge{display:none!important}
   .brand::after{content:"محرر الأكواد";font-weight:700;font-size:17px}
   #btnFiles{display:block;background:none;border:0;color:#fff;font-size:24px;min-width:48px;min-height:48px}
   #tabs,#toolbar,#mobileNav,#bottom{display:none!important}
   body.tools-open #toolbar{display:none!important}
   #layout{padding-bottom:0}
-  #langChips{display:flex;gap:0;padding:0;background:#263238;border-top:1px solid #37474f}
-  #langChips button{flex:1;min-height:48px;background:none;border:0;border-radius:0;color:#cfd8dc;font-size:15px}
-  #langChips button.active{color:#fff;box-shadow:inset 0 -3px 0 #4fc3f7;background:#37474f}
-  #editorWrap{background:#000}
-  #lineNums{background:#000;color:#78909c;border-color:#263238}
-  #highlight{color:#eceff1}
-  #symbolBar{display:flex;position:relative;z-index:20;overflow-x:auto;overflow-y:hidden;background:#263238;border-top:1px solid #37474f;padding:0 0 env(safe-area-inset-bottom);scrollbar-width:none}
+  #langChips{display:flex;gap:0;padding:0;background:var(--panel2);border-top:1px solid var(--border)}
+  #langChips button{flex:1;min-height:48px;background:none;border:0;border-radius:0;color:var(--muted);font-size:15px}
+  #langChips button.active{color:var(--accent2);box-shadow:inset 0 -3px 0 var(--accent2);background:var(--panel)}
+  #editorWrap{background:var(--code)}
+  #lineNums{background:var(--code);color:var(--muted);border-color:var(--border)}
+  #highlight{color:var(--text)}
+  #symbolBar{display:flex;position:relative;z-index:20;overflow-x:auto;overflow-y:hidden;background:var(--panel2);border-top:1px solid var(--border);padding:0 0 env(safe-area-inset-bottom);scrollbar-width:none}
   #symbolBar::-webkit-scrollbar{display:none}
-  #symbolBar button{flex:0 0 auto;min-width:52px;min-height:52px;background:none;border:0;border-inline-end:1px solid #455a64;border-radius:0;color:#fff;font:18px ui-monospace,monospace;padding:0 10px}
-  #symbolBar button:active{background:#455a64}
-  #btnRunFab{display:flex;position:fixed;z-index:45;right:18px;bottom:calc(66px + env(safe-area-inset-bottom));width:72px;height:72px;border-radius:50%;border:0;background:#eceff1;color:#263238;font-size:30px;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.55);padding-left:5px}
+  #symbolBar button{flex:0 0 auto;min-width:52px;min-height:52px;background:none;border:0;border-inline-end:1px solid var(--border);border-radius:0;color:#fff;font:18px ui-monospace,monospace;padding:0 10px}
+  #symbolBar button:active{background:var(--panel)}
+  #btnRunFab{display:flex;position:fixed;z-index:45;right:18px;bottom:calc(66px + env(safe-area-inset-bottom));width:72px;height:72px;border-radius:50%;border:0;background:linear-gradient(135deg,#16c784,#0aa06e);color:#fff;font-size:30px;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.55);padding-left:5px}
   #btnRunFab:disabled{opacity:.5}
-  #sidebar{background:#303030;color:#eee;transform:translateX(105%)}
+  #sidebar{background:var(--panel2);color:var(--text);transform:translateX(105%)}
   [dir=ltr] #sidebar{transform:translateX(-105%)}
   body[data-panel=files] #sidebar,body[data-panel=engines] #sidebar{transform:none}
   #previewPane{padding-bottom:8px}
   #consolePane{background:#000;padding:0}
-  #consoleHead{background:#263238;min-height:64px;padding:8px 12px;direction:ltr}
+  #consoleHead{background:linear-gradient(90deg,var(--panel),var(--panel2));border-bottom:1px solid var(--border);min-height:64px;padding:8px 12px;direction:ltr}
   #consoleHead button{background:none!important;border:0!important;color:#fff;font-size:30px;min-width:52px;min-height:48px;padding:0;text-align:left}
   #consoleOutput{margin:0;padding:14px 10px;font-size:16px;color:#fff}
 }
@@ -150,5 +150,18 @@ button:hover{border-color:var(--accent)} .run{background:linear-gradient(135deg,
 @media(max-width:760px){
   #btnFiles{display:none!important}
   #btnSettings{display:block;background:none;border:0;color:#fff;font-size:26px;min-width:52px;min-height:52px}
-  #sidebar{width:min(82vw,320px);border-inline-start:1px solid #455a64}
+  #sidebar{width:min(82vw,320px);border-inline-start:1px solid var(--border)}
 }
+
+/* Speed: virtualized highlight (visible lines only), instant touch */
+*{ -webkit-tap-highlight-color:transparent }
+button{touch-action:manipulation}
+#editorWrap{contain:layout style}
+#highlight{overflow:hidden;padding:0}
+#highlight code{display:block;padding:14px;white-space:pre;will-change:transform}
+#lineNums{overflow:hidden;position:relative}
+#lineNums span{display:block;will-change:transform}
+#editor{white-space:pre;overflow:auto}
+@media(max-width:760px){#highlight,#editor{white-space:pre;overflow-wrap:normal}}
+#symbolBar{contain:layout style;overscroll-behavior-x:contain}
+#sidebar{transition:transform .18s ease-out}

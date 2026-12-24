@@ -87,8 +87,50 @@ async function downloadEngineFiles(which){
 
 let state = load() || { files: { ...TEMPLATES }, active: 'main.py', open: ['main.py', 'main.cpp', 'Program.cs'], theme: 'midnight', lang: 'ar', font: 15 };
 let pyodide = null, pyodideLoading = null, errorLine = 0;
-function load() { try { return JSON.parse(localStorage.getItem('code-editor-v1')); } catch { return null; } }
-function save() { localStorage.setItem('code-editor-v1', JSON.stringify(state)); $('saveBadge').textContent = state.lang === 'ar' ? '✓ محفوظ تلقائيًا' : '✓ autosaved'; }
+/* Chunked storage: meta + per-file 256KB chunks, so 100k+ line files never
+   JSON-stringify the whole project on a keystroke. Debounced 400ms. */
+const CHUNK = 262144;
+function load() {
+  try {
+    const meta = JSON.parse(localStorage.getItem('code-editor-v2'));
+    if (meta && meta.names) {
+      const files = {};
+      for (const n of meta.names) {
+        let t = ''; const cnt = meta.chunks[n] || 0;
+        for (let i = 0; i < cnt; i++) t += localStorage.getItem('ce2:' + n + ':' + i) || '';
+        files[n] = t;
+      }
+      return { files, active: meta.active, open: meta.open, theme: meta.theme, lang: meta.lang, font: meta.font };
+    }
+    return JSON.parse(localStorage.getItem('code-editor-v1'));
+  } catch { return null; }
+}
+let saveTimer = 0; const dirtyFiles = new Set();
+let _win = null; /* huge-file window: textarea holds 500 lines, _lines holds all */
+function materialize() { if (_win) { state.files[state.active] = _lines.join('\n'); _linesFor = state.files[state.active]; } }
+function saveNow() {
+  clearTimeout(saveTimer); saveTimer = 0; materialize();
+  try {
+    const names = Object.keys(state.files), chunks = {};
+    const prev = JSON.parse(localStorage.getItem('code-editor-v2') || '{"chunks":{}}');
+    for (const n of names) {
+      const t = state.files[n], cnt = Math.max(1, Math.ceil(t.length / CHUNK));
+      chunks[n] = cnt;
+      if (dirtyFiles.has(n) || prev.chunks[n] !== cnt)
+        for (let i = 0; i < cnt; i++) localStorage.setItem('ce2:' + n + ':' + i, t.slice(i * CHUNK, (i + 1) * CHUNK));
+      for (let i = cnt; i < (prev.chunks[n] || 0); i++) localStorage.removeItem('ce2:' + n + ':' + i);
+    }
+    for (const n of Object.keys(prev.chunks || {})) if (!(n in chunks))
+      for (let i = 0; i < prev.chunks[n]; i++) localStorage.removeItem('ce2:' + n + ':' + i);
+    localStorage.setItem('code-editor-v2', JSON.stringify({ names, chunks, active: state.active, open: state.open, theme: state.theme, lang: state.lang, font: state.font }));
+    localStorage.removeItem('code-editor-v1');
+    dirtyFiles.clear();
+    $('saveBadge').textContent = state.lang === 'ar' ? '✓ محفوظ تلقائيًا' : '✓ autosaved';
+  } catch (e) { $('saveBadge').textContent = '⚠ ' + e.message; }
+}
+function save(file) { if (file) dirtyFiles.add(file); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+window.addEventListener('beforeunload', saveNow);
 function ext(name) { return (name.split('.').pop() || '').toLowerCase(); }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function highlight(code, e) {
@@ -115,26 +157,50 @@ function render() {
     const m = { run: ['تشغيل', 'Run'], files: ['الملفات', 'Files'], engines: ['محركات أوفلاين', 'Offline engines'], format: ['تنسيق', 'Format'], search: ['بحث', 'Search'], complete: ['إكمال', 'Complete'], preview: ['معاينة', 'Preview'], output: ['الإخراج', 'Output'], stdin: ['الإدخال (stdin)', 'Input (stdin)'] };
     if (m[el.dataset.i18n]) el.textContent = m[el.dataset.i18n][ar ? 0 : 1];
   });
-  $('fileList').innerHTML = Object.keys(state.files).sort().map(n =>
-    `<li class="${n === state.active ? 'active' : ''}" data-file="${esc(n)}"><span>${esc(n)}</span><button class="del" data-del="${esc(n)}" title="delete">✕</button></li>`).join('');
-  $('tabs').innerHTML = state.open.map(n => `<button class="tab ${n === state.active ? 'active' : ''}" data-tab="${esc(n)}">${esc(n)}</button>`).join('');
+  const sig = Object.keys(state.files).sort().join('|') + '#' + state.open.join('|') + '#' + state.active;
+  if (sig !== render._sig) { render._sig = sig;
+    $('fileList').innerHTML = Object.keys(state.files).sort().map(n =>
+      `<li class="${n === state.active ? 'active' : ''}" data-file="${esc(n)}"><span>${esc(n)}</span><button class="del" data-del="${esc(n)}" title="delete">✕</button></li>`).join('');
+    $('tabs').innerHTML = state.open.map(n => `<button class="tab ${n === state.active ? 'active' : ''}" data-tab="${esc(n)}">${esc(n)}</button>`).join('');
+  }
+  materialize();
   const code = state.files[state.active] ?? '';
-  if ($('editor').value !== code) $('editor').value = code;
+  _linesFor = code; _lines = code.split('\n');
+  if (_lines.length > 3000) {
+    _win = { start: 0, count: Math.min(500, _lines.length) };
+    $('editor').value = _lines.slice(0, _win.count).join('\n');
+    $('editor').scrollTop = 0;
+  } else {
+    _win = null;
+    if ($('editor').value !== code) $('editor').value = code;
+  }
   syncEditor();
   $('langBadge').textContent = (LANGS[ext(state.active)] || 'Text') + ' · ' + state.active;
   $('netBadge').textContent = navigator.onLine ? (ar ? '● متصل' : '● online') : (ar ? '● أوفلاين' : '● offline');
   document.querySelectorAll('#langChips [data-open]').forEach(b=>b.classList.toggle('active',b.dataset.open===state.active));
-  renderEngines(); save();
+  save();
 }
+let _lines = [], _linesFor = null, _syncQueued = false;
 function syncEditor() {
-  const code = $('editor').value;
-  const lines = highlight(code, ext(state.active)).split('\n');
-  if (errorLine >= 1 && lines[errorLine - 1] !== undefined) lines[errorLine - 1] = '<span class="err-line">' + (lines[errorLine - 1] || ' ') + '</span>';
-  $('highlight').querySelector('code').innerHTML = lines.join('\n');
-  $('lineNums').innerHTML = code.split('\n').map((_, i) => i + 1 === errorLine ? '<span class="err-num">●' + (i + 1) + '</span>' : String(i + 1)).join('\n');
-  const st = $('editor').scrollTop, sl = $('editor').scrollLeft;
-  $('highlight').scrollTop = st; $('highlight').scrollLeft = sl; $('lineNums').scrollTop = st;
+  const ta = $('editor');
+  if (!_win && ta.value !== _linesFor) { _linesFor = ta.value; _lines = ta.value.split('\n'); }
+  const lh = state.font * 1.55, st = ta.scrollTop, sl = ta.scrollLeft;
+  const base = _win ? _win.start : 0;
+  const start = base + Math.max(0, Math.floor((st - 14) / lh) - 6);
+  const count = Math.ceil(ta.clientHeight / lh) + 14;
+  const slice = _lines.slice(start, start + count);
+  const lines = highlight(slice.join('\n'), ext(state.active)).split('\n');
+  const ei = errorLine - 1 - start;
+  if (ei >= 0 && lines[ei] !== undefined) lines[ei] = '<span class="err-line">' + (lines[ei] || ' ') + '</span>';
+  const hc = $('highlight').querySelector('code');
+  hc.innerHTML = lines.join('\n');
+  hc.style.transform = 'translate(' + (-sl) + 'px,' + ((start - base) * lh - st) + 'px)';
+  let nums = '';
+  for (let i = 0; i < slice.length; i++) { const n = start + i + 1; nums += (n === errorLine ? '<span class="err-num">●' + n + '</span>' : n) + '\n'; }
+  const ln = $('lineNums');
+  ln.innerHTML = '<span style="transform:translateY(' + ((start - base) * lh - st) + 'px)">' + nums + '</span>';
 }
+function queueSync() { if (!_syncQueued) { _syncQueued = true; requestAnimationFrame(() => { _syncQueued = false; syncEditor(); }); } }
 function openFile(name) {
   if (!(name in state.files)) return;
   state.active = name; if (!state.open.includes(name)) state.open.push(name); render(); if (window.innerWidth <= 760) setPanel('editor'); $('editor').focus();
@@ -169,9 +235,12 @@ function markErrorLine(msg) {
   errorLine = parseErrorLine(msg);
   if (!errorLine) { syncEditor(); return msg; }
   const ar = state.lang === 'ar';
-  syncEditor();
   const lh = parseFloat(getComputedStyle($('editor')).lineHeight) || 23;
-  $('editor').scrollTop = Math.max(0, (errorLine - 3) * lh); syncEditor();
+  if (_win && (errorLine - 1 < _win.start || errorLine - 1 >= _win.start + _win.count)) {
+    _win = { start: Math.max(0, Math.min(_lines.length - 500, errorLine - 10)), count: 500 };
+    $('editor').value = _lines.slice(_win.start, _win.start + _win.count).join('\n');
+  }
+  $('editor').scrollTop = Math.max(0, (errorLine - 3 - (_win ? _win.start : 0)) * lh); syncEditor();
   return (ar ? '⚠ خطأ في السطر ' + errorLine + ' (مميز بالأحمر في المحرر)\n' : '⚠ Error on line ' + errorLine + ' (highlighted in red)\n') + msg;
 }
 function out(text, err) { const o = $('output'); o.textContent = text; o.className = err ? 'err' : ''; const co = $('consoleOutput'); if (co) { co.textContent = text; co.className = err ? 'err' : ''; } }
@@ -246,9 +315,20 @@ async function prepareEngine(which) {
     paintDl(which); out(dlState[which].msg,true);
   }
 }
+const _light = {};
+function ensureLight(src, globalName) {
+  if (window[globalName]) return Promise.resolve();
+  if (!_light[src]) _light[src] = new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = src;
+    s.onload = res; s.onerror = () => rej(new Error('light engine missing: ' + src));
+    document.head.appendChild(s);
+  });
+  return _light[src];
+}
 async function run() {
-  const name = state.active, code = $('editor').value, input = $('stdin').value, e = ext(name);
-  state.files[name] = code; save();
+  materialize();
+  const name = state.active, code = state.files[name], input = $('stdin').value, e = ext(name);
+  state.files[name] = code; dirtyFiles.add(name); saveNow();
   errorLine = 0; syncEditor(); $('btnRun').disabled = true; const fab=$('btnRunFab'); if(fab)fab.disabled=true; const t0 = performance.now(); if (e !== 'html') { out(''); openConsole(); }
   try {
     let result = '';
@@ -263,6 +343,7 @@ async function run() {
     } else if (e === 'cpp' || e === 'cc' || e === 'cxx') {
       try { result = await runFull('cpp', code, input); }
       catch (fullErr) { if (fullErr.code !== 'NOT_DOWNLOADED') throw fullErr;
+        await ensureLight('vendor/JSCPP.es5.min.js', 'JSCPP');
         let buf = '';
         const exit = window.JSCPP.run(code, input.endsWith('\n') || !input ? input : input + '\n', { stdio: { write: s => { buf += s; } }, maxTimeout: 10000 });
         result = (state.lang === 'ar' ? '[المحرك الكامل غير منزّل بعد — مفسر خفيف]\n' : '[full engine not downloaded yet — light interpreter]\n') + buf + (exit ? '\n[exit ' + exit + ']' : '');
@@ -270,6 +351,7 @@ async function run() {
     } else if (e === 'cs') {
       try { result = await runFull('csharp', code, input); }
       catch (fullErr) { if (fullErr.code !== 'NOT_DOWNLOADED') throw fullErr;
+        await ensureLight('csharp.js', 'CSharpMini');
         result = (state.lang === 'ar' ? '[المحرك الكامل غير منزّل بعد — مفسر خفيف]\n' : '[full engine not downloaded yet — light interpreter]\n') + window.CSharpMini.run(code, input);
       }
     } else if (e === 'js') {
@@ -315,7 +397,7 @@ function runJS(code, input) {
 }
 function showPreview() {
   const ar = state.lang === 'ar';
-  state.files[state.active] = $('editor').value; save();
+  materialize(); if (!_win) state.files[state.active] = $('editor').value; save();
   let html = ext(state.active) === 'html' ? $('editor').value : (state.files['index.html'] || '');
   if (html.trim()) {
     html = html.replace(/<link[^>]+href=["']([^"']+\.css)["'][^>]*>/gi, (m, f) => state.files[f] ? '<style>\n' + state.files[f] + '\n</style>' : m);
@@ -334,6 +416,7 @@ function setPanel(name) {
   if (name !== 'preview') $('previewPane').hidden = true;
 }
 function formatCode() {
+  if (_win) { out(state.lang === 'ar' ? 'ملف ضخم: التنسيق متوقف لحماية السرعة.' : 'Huge file: format disabled for speed.'); return; }
   const e = ext(state.active); let lines = $('editor').value.split('\n'), depth = 0;
   if (e === 'py') { out(state.lang === 'ar' ? 'تنسيق Python: المسافات جزء من اللغة، لم أغيّرها.' : 'Python indentation is syntax; left unchanged.'); return; }
   lines = lines.map(raw => {
@@ -356,11 +439,37 @@ function complete() {
   box.hidden = false; box.style.left = '60px'; box.style.top = '50px';
   box.querySelectorAll('li').forEach(li => li.onclick = () => {
     ta.setRangeText(li.textContent, pos - word.length, pos, 'end');
-    box.hidden = true; state.files[state.active] = ta.value; render(); ta.focus();
+    box.hidden = true; if (_win) { const wl = ta.value.split('\n'); _lines.splice(_win.start, _win.count, ...wl); _win.count = wl.length; queueSync(); save(state.active); } else { state.files[state.active] = ta.value; render(); } ta.focus();
   });
 }
-$('editor').addEventListener('input', () => { state.files[state.active] = $('editor').value; errorLine = 0; syncEditor(); save(); });
-$('editor').addEventListener('scroll', syncEditor);
+$('editor').addEventListener('input', () => {
+  if (_win) {
+    const wl = $('editor').value.split('\n');
+    _lines.splice(_win.start, _win.count, ...wl); _win.count = wl.length;
+  } else state.files[state.active] = $('editor').value;
+  errorLine = 0; queueSync(); save(state.active);
+});
+let _shifting = false;
+function shiftWindow(delta) {
+  if (!_win || _shifting) return;
+  const ta = $('editor');
+  const ns = Math.max(0, Math.min(_lines.length - 500, _win.start + delta));
+  if (ns === _win.start) return;
+  _shifting = true;
+  const lh = state.font * 1.55, rel = ta.scrollTop - (ns - _win.start) * lh;
+  _win = { start: ns, count: Math.min(500, _lines.length - ns) };
+  ta.value = _lines.slice(ns, ns + _win.count).join('\n');
+  ta.scrollTop = Math.max(0, rel);
+  syncEditor(); _shifting = false;
+}
+$('editor').addEventListener('scroll', () => {
+  queueSync();
+  if (_win && !_shifting) {
+    const ta = $('editor');
+    if (ta.scrollTop > ta.scrollHeight - ta.clientHeight - 300 && _win.start + _win.count < _lines.length) shiftWindow(250);
+    else if (ta.scrollTop < 300 && _win.start > 0) shiftWindow(-250);
+  }
+}, { passive: true });
 $('editor').addEventListener('keydown', ev => {
   if (ev.key === 'Tab') { ev.preventDefault(); document.execCommand('insertText', false, '    '); }
   if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { ev.preventDefault(); run(); }
@@ -390,7 +499,9 @@ async function clip(action) {
     else if (action === 'cut') { await navigator.clipboard.writeText(sel); document.execCommand('delete'); }
     else if (action === 'paste') { const t = await navigator.clipboard.readText(); document.execCommand('insertText', false, t); }
   } catch { document.execCommand(action); }
-  state.files[state.active] = ta.value; syncEditor(); save();
+  if (_win) { const wl = ta.value.split('\n'); _lines.splice(_win.start, _win.count, ...wl); _win.count = wl.length; }
+  else state.files[state.active] = ta.value;
+  queueSync(); save(state.active);
 }
 $('btnCopy').onclick = () => clip('copy');
 $('btnPaste').onclick = () => clip('paste');
@@ -454,11 +565,14 @@ document.querySelectorAll('#symbolBar [data-symbol]').forEach(b=>{
       document.execCommand('insertText',false,sym+sel+pairs[sym]);
       ta.setSelectionRange(s+1+sel.length,s+1+sel.length);}
     else document.execCommand('insertText',false,sym);
-    state.files[state.active]=ta.value; errorLine=0; syncEditor(); save();
+    if (_win) { const wl = ta.value.split('\n'); _lines.splice(_win.start, _win.count, ...wl); _win.count = wl.length; }
+    else state.files[state.active]=ta.value;
+    errorLine=0; queueSync(); save(state.active);
   };
 });
 
-$('btnSettings').onclick=()=>setPanel(document.body.dataset.panel==='files'?'editor':'files');
+$('btnSettings').onclick=()=>{const open=document.body.dataset.panel!=='files';setPanel(open?'files':'editor');if(open)renderEngines();};
 document.querySelectorAll('[data-theme-set]').forEach(b=>b.onclick=()=>{state.theme=b.dataset.themeSet;render();});
 render();
 setPanel('editor');
+if ('requestIdleCallback' in window) requestIdleCallback(() => renderEngines(), { timeout: 2000 }); else setTimeout(renderEngines, 800);
