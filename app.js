@@ -446,13 +446,18 @@ async function run() {
   try {
     let result = '';
     if (e === 'py') {
-      const py = await ensurePython();
-      const lines = input.split(/\r?\n/); let li = 0; let buf = '';
-      py.setStdout({ batched: s => { buf += s + '\n'; } });
-      py.setStderr({ batched: s => { buf += s + '\n'; } });
-      py.setStdin({ stdin: () => (li < lines.length ? lines[li++] + '\n' : null) });
-      await py.runPythonAsync(code);
-      result = buf;
+      try { result = window.PythonMini.run(code, input); } /* instant, no download */
+      catch (lightErr) {
+        if (!lightErr || lightErr.code !== 'PY_UNSUPPORTED') throw lightErr;
+        if (!(await engineCached().catch(() => false))) throw lightErr;
+        const py = await ensurePython();
+        const lines = input.split(/\r?\n/); let li = 0; let buf = '';
+        py.setStdout({ batched: s => { buf += s + '\n'; } });
+        py.setStderr({ batched: s => { buf += s + '\n'; } });
+        py.setStdin({ stdin: () => (li < lines.length ? lines[li++] + '\n' : null) });
+        await py.runPythonAsync(code);
+        result = buf;
+      }
     } else if (e === 'cpp' || e === 'cc' || e === 'cxx') {
       try { result = await runCppInstant(code, input); }
       catch (lightErr) {
