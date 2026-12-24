@@ -179,7 +179,7 @@ function render() {
   syncEditor();
   $('langBadge').textContent = (LANGS[ext(state.active)] || 'Text') + ' · ' + state.active;
   $('netBadge').textContent = navigator.onLine ? (ar ? '● متصل' : '● online') : (ar ? '● أوفلاين' : '● offline');
-  document.querySelectorAll('#langChips [data-open]').forEach(b=>b.classList.toggle('active',b.dataset.open===state.active));
+  document.querySelectorAll('#langChips [data-open]').forEach(b=>b.classList.toggle('active',ext(b.dataset.open)===ext(state.active)));
   const df=$('drawerFile'), dl=$('drawerLine');
   if(df) df.textContent = (state.project ? state.project + ' / ' : '') + state.active;
   if(dl) dl.textContent = 'Line: 1/' + _lines.length + ' · ' + (LANGS[ext(state.active)] || 'Text');
@@ -321,7 +321,7 @@ function showError(msg, code, e) {
   if (banner) { banner.textContent = head + '\n' + clean; banner.hidden = false; }
   out(head + '\n' + clean, true);
   const ta = $('editor');
-  ta.focus();
+  try { ta.focus({ preventScroll: true }); } catch (_) {}
   if (errorLine) {
     const local = errorLine - 1 - (_win ? _win.start : 0);
     const ls = ta.value.split('\n');
@@ -445,6 +445,8 @@ async function run() {
     } else if (e === 'cs') {
       result = runCsInstant(code, input); /* instant: RUN never loads Roslyn */
     } else if (e === 'js') {
+      const sl = jsSyntaxLine(code); /* synchronous: Error in the same tick as RUN */
+      if (sl) throw new Error('SyntaxError line ' + sl);
       result = await runJS(code, input);
     } else if (e === 'html') {
       showPreview(); result = state.lang === 'ar' ? 'المعاينة مفتوحة ✓' : 'Preview open ✓';
@@ -466,13 +468,16 @@ async function run() {
   }
 }
 function jsSyntaxLine(code) {
+  /* Instant: ONE parse only. The old per-line re-parse was O(n^2) and froze
+     Error for a minute on long code. Line comes from the stack / heuristics. */
   try { new Function(code); return 0; } catch (e) {
-    const lines = code.split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      try { new Function(lines.slice(0, i + 1).join('\n')); }
-      catch (e2) { if (!/Unexpected end|missing|Unterminated/i.test(e2.message)) return i + 1; }
-    }
-    return 0;
+    /* Fast obvious-syntax scan (stack line is unreliable for Function). */
+    const ls = String(code).split('\n');
+    for (let i = 0; i < ls.length; i++)
+      if (/=\s*[;)\]}]|\(\s*;|,\s*\)|\b(?:let|const|var)\s*;|[+\-*\/%]\s*;/.test(ls[i])) return i + 1;
+    const m = String(e && e.stack || '').match(/<anonymous>:(\d+):\d+/);
+    if (m) return Math.max(1, parseInt(m[1], 10) - 2); /* Function wrapper adds 2 lines */
+    return locateErrorLine('SyntaxError ' + (e && e.message || ''), code, 'js') || 1;
   }
 }
 function runJS(code, input) {
@@ -580,7 +585,33 @@ document.addEventListener('click', ev => {
 $('btnRun').onclick = run;
 $('btnRunFab').onclick = run;
 $('btnConsoleBack').onclick = closeConsole;
-document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openFile(b.dataset.open));
+function switchLanguage(target) {
+  materialize(); if (!_win) state.files[state.active] = $('editor').value;
+  const cur = state.active, curCode = state.files[cur] ?? '';
+  const isNew = /^new\d*\./.test(cur);
+  if (isNew || !curCode.trim()) {
+    /* Fariss: new empty file stays empty on ANY language — convert the same
+       file to that language, never resurrect old/template code. */
+    const e = ext(target);
+    if (ext(cur) === e) { setPanel('editor'); $('editor').focus({ preventScroll: true }); return; }
+    let name = 'new.' + e, i = 1;
+    while (name in state.files && name !== cur) name = 'new' + (i++) + '.' + e;
+    delete state.files[cur];
+    state.files[name] = curCode;
+    state.open = state.open.map(x => x === cur ? name : x);
+    if (!state.open.includes(name)) state.open.push(name);
+    state.recent = [name, ...(state.recent || []).filter(x => x !== cur && x !== name)].slice(0, 8);
+    state.active = name; dirtyFiles.add(name);
+    clearError(); render(); setPanel('editor');
+    $('editor').value = curCode; syncEditor();
+    $('editor').focus({ preventScroll: true });
+    toast(state.lang === 'ar' ? '📄 ملف جديد فاضي · ' + (LANGS[e] || e) : '📄 New empty file · ' + (LANGS[e] || e));
+    return;
+  }
+  if (!(target in state.files)) { state.files[target] = ''; dirtyFiles.add(target); }
+  openFile(target);
+}
+document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => switchLanguage(b.dataset.open));
 $('btnLang').onclick = () => { state.lang = state.lang === 'ar' ? 'en' : 'ar'; render(); };
 $('themeSel').onchange = e => { state.theme = e.target.value; render(); };
 $('btnFontPlus').onclick = () => { state.font = Math.min(24, state.font + 1); render(); };
@@ -607,10 +638,21 @@ $('btnFormat').onclick = formatCode;
 $('btnComplete').onclick = complete;
 $('btnPreview').onclick = showPreview;
 $('btnPreviewClose').onclick = () => { setPanel('editor'); $('editor').focus(); };
-$('btnEditorHome').onclick = () => { closeFileMenu(); closeConsole(); setPanel('editor'); $('editor').focus(); };
+let _edBusy = 0;
+function goEditor() {
+  const now = performance.now(); if (now - _edBusy < 250) return; _edBusy = now;
+  closeFileMenu();
+  $('consolePane').hidden = true;
+  $('previewPane').hidden = true;
+  const bd = $('drawerBackdrop'); if (bd) bd.hidden = true;
+  setPanel('editor');
+  requestAnimationFrame(() => { try { $('editor').focus({ preventScroll: true }); } catch (_) { $('editor').focus(); } });
+}
+$('btnEditorHome').addEventListener('pointerdown', ev => { ev.preventDefault(); goEditor(); });
+$('btnEditorHome').onclick = goEditor;
 $('btnPreviewRefresh').onclick = showPreview;
 $('btnFiles').onclick = () => setPanel(document.body.dataset.panel === 'files' ? 'editor' : 'files');
-document.querySelectorAll('#mobileNav button').forEach(b => b.onclick = () => { if (b.dataset.panel === 'preview') showPreview(); else if (b.dataset.panel === 'output') { setPanel('output'); openConsole(); } else setPanel(b.dataset.panel); });
+document.querySelectorAll('#mobileNav button').forEach(b => b.onclick = () => { if (b.dataset.panel === 'editor') goEditor(); else if (b.dataset.panel === 'preview') showPreview(); else if (b.dataset.panel === 'output') { setPanel('output'); openConsole(); } else setPanel(b.dataset.panel); });
 $('btnClearOut').onclick = () => { clearError(); syncEditor(); out(''); };
 $('btnSearch').onclick = () => { document.body.classList.remove('tools-open'); $('searchBar').hidden = !$('searchBar').hidden; $('searchInput').focus(); };
 $('btnSearchClose').onclick = () => { $('searchBar').hidden = true; };

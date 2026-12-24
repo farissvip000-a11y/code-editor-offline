@@ -242,3 +242,7 @@ button{touch-action:manipulation}
 #btnEditorHome{display:block;background:var(--panel);border:1px solid var(--border);color:#fff;font-size:15px;font-weight:800;min-width:76px;min-height:48px;border-radius:12px;padding:8px 10px}
 #btnEditorHome.active{border-color:var(--accent2);color:var(--accent2);box-shadow:inset 0 0 0 1px var(--accent2)}
 @media(max-width:760px){#btnEditorHome{min-width:72px;min-height:48px}}
+
+/* Editor button never covered by drawer/backdrop */
+#topbar{position:relative;z-index:36}
+#btnEditorHome{touch-action:manipulation;cursor:pointer}
