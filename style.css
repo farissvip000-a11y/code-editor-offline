@@ -246,3 +246,17 @@ button{touch-action:manipulation}
 /* Editor button never covered by drawer/backdrop */
 #topbar{position:relative;z-index:36}
 #btnEditorHome{touch-action:manipulation;cursor:pointer}
+
+/* v18: editor button really tappable; RUN hidden in settings (Fariss) */
+#topbar{z-index:70}
+#btnEditorHome{position:relative;z-index:75;pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#btnEditorHome:active{transform:scale(.96);border-color:var(--accent2);color:var(--accent2)}
+body[data-panel=files] #btnRunFab,body[data-panel=engines] #btnRunFab,body[data-panel=preview] #btnRunFab,body[data-panel=output] #btnRunFab{display:none!important}
+@media(max-width:760px){
+  .top-actions{flex:0 0 auto}
+  #btnEditorHome{min-width:68px;padding:8px 6px}
+  #btnFiles{min-width:68px;padding:8px 6px}
+  #btnSettings{min-width:48px}
+  .brand{min-width:0}
+}
+@media(max-width:380px){.brand::after{font-size:15px}#btnEditorHome,#btnFiles{min-width:62px;font-size:14px}}

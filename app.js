@@ -513,6 +513,8 @@ function setPanel(name) {
   const eh = $('btnEditorHome'); if (eh) eh.classList.toggle('active', name === 'editor');
   if (name !== 'preview') $('previewPane').hidden = true;
   const bd = $('drawerBackdrop'); if (bd) bd.hidden = !(name === 'files' || name === 'engines');
+  /* Fariss: RUN button never shows on the settings screen */
+  const fab = $('btnRunFab'); if (fab) fab.hidden = name !== 'editor';
 }
 function formatCode() {
   if (_win) { out(state.lang === 'ar' ? 'ملف ضخم: التنسيق متوقف لحماية السرعة.' : 'Huge file: format disabled for speed.'); return; }
@@ -638,18 +640,20 @@ $('btnFormat').onclick = formatCode;
 $('btnComplete').onclick = complete;
 $('btnPreview').onclick = showPreview;
 $('btnPreviewClose').onclick = () => { setPanel('editor'); $('editor').focus(); };
-let _edBusy = 0;
 function goEditor() {
-  const now = performance.now(); if (now - _edBusy < 250) return; _edBusy = now;
+  /* Fariss: editor button must really work by touch. Focus synchronously
+     inside the tap gesture (rAF/preventDefault blocked the keyboard),
+     no debounce swallowing the click, visible feedback every tap. */
+  const was = document.body.dataset.panel;
   closeFileMenu();
   $('consolePane').hidden = true;
   $('previewPane').hidden = true;
   const bd = $('drawerBackdrop'); if (bd) bd.hidden = true;
   setPanel('editor');
-  requestAnimationFrame(() => { try { $('editor').focus({ preventScroll: true }); } catch (_) { $('editor').focus(); } });
+  try { $('editor').focus({ preventScroll: true }); } catch (_) { $('editor').focus(); }
+  if (was !== 'editor') toast(state.lang === 'ar' ? '✎ المحرر' : '✎ Editor');
 }
-$('btnEditorHome').addEventListener('pointerdown', ev => { ev.preventDefault(); goEditor(); });
-$('btnEditorHome').onclick = goEditor;
+$('btnEditorHome').addEventListener('click', goEditor);
 $('btnPreviewRefresh').onclick = showPreview;
 $('btnFiles').onclick = () => setPanel(document.body.dataset.panel === 'files' ? 'editor' : 'files');
 document.querySelectorAll('#mobileNav button').forEach(b => b.onclick = () => { if (b.dataset.panel === 'editor') goEditor(); else if (b.dataset.panel === 'preview') showPreview(); else if (b.dataset.panel === 'output') { setPanel('output'); openConsole(); } else setPanel(b.dataset.panel); });
