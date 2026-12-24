@@ -325,6 +325,29 @@ function ensureLight(src, globalName) {
   });
   return _light[src];
 }
+/* RUN must be instant: light interpreter first. The full Clang/Roslyn
+   toolchain (tens of MiB + WASM compile) is only used when it was already
+   downloaded in Settings AND the light interpreter cannot run the code.
+   Never download/prepare a heavy engine during RUN. */
+async function fullEngineCached(which) {
+  try {
+    if (!('caches' in window)) return false;
+    const c = await caches.open('engines-v1');
+    const probe = which === 'cpp' ? CPP_BASE + 'clang.wasm' : CS_BASE + 'refs.pack';
+    return !!(await c.match(probe));
+  } catch { return false; }
+}
+async function runCppInstant(code, input) {
+  await ensureLight('vendor/JSCPP.es5.min.js', 'JSCPP');
+  let buf = '';
+  const exit = window.JSCPP.run(code, input.endsWith('\n') || !input ? input : input + '\n',
+    { stdio: { write: s => { buf += s; } }, maxTimeout: 8000 });
+  return buf + (exit ? '\n[exit ' + exit + ']' : '');
+}
+async function runCsInstant(code, input) {
+  await ensureLight('csharp.js', 'CSharpMini');
+  return window.CSharpMini.run(code, input);
+}
 async function run() {
   materialize();
   const name = state.active, code = state.files[name], input = $('stdin').value, e = ext(name);
@@ -341,18 +364,16 @@ async function run() {
       await py.runPythonAsync(code);
       result = buf;
     } else if (e === 'cpp' || e === 'cc' || e === 'cxx') {
-      try { result = await runFull('cpp', code, input); }
-      catch (fullErr) { if (fullErr.code !== 'NOT_DOWNLOADED') throw fullErr;
-        await ensureLight('vendor/JSCPP.es5.min.js', 'JSCPP');
-        let buf = '';
-        const exit = window.JSCPP.run(code, input.endsWith('\n') || !input ? input : input + '\n', { stdio: { write: s => { buf += s; } }, maxTimeout: 10000 });
-        result = (state.lang === 'ar' ? '[المحرك الكامل غير منزّل بعد — مفسر خفيف]\n' : '[full engine not downloaded yet — light interpreter]\n') + buf + (exit ? '\n[exit ' + exit + ']' : '');
+      try { result = await runCppInstant(code, input); }
+      catch (lightErr) {
+        if (await fullEngineCached('cpp')) result = await runFull('cpp', code, input);
+        else throw lightErr;
       }
     } else if (e === 'cs') {
-      try { result = await runFull('csharp', code, input); }
-      catch (fullErr) { if (fullErr.code !== 'NOT_DOWNLOADED') throw fullErr;
-        await ensureLight('csharp.js', 'CSharpMini');
-        result = (state.lang === 'ar' ? '[المحرك الكامل غير منزّل بعد — مفسر خفيف]\n' : '[full engine not downloaded yet — light interpreter]\n') + window.CSharpMini.run(code, input);
+      try { result = await runCsInstant(code, input); }
+      catch (lightErr) {
+        if (await fullEngineCached('cs')) result = await runFull('csharp', code, input);
+        else throw lightErr;
       }
     } else if (e === 'js') {
       result = await runJS(code, input);
@@ -576,3 +597,6 @@ document.querySelectorAll('[data-theme-set]').forEach(b=>b.onclick=()=>{state.th
 render();
 setPanel('editor');
 if ('requestIdleCallback' in window) requestIdleCallback(() => renderEngines(), { timeout: 2000 }); else setTimeout(renderEngines, 800);
+/* Preload light C++/C# interpreters while idle so first RUN is instant. */
+const preloadLight = () => { ensureLight('vendor/JSCPP.es5.min.js', 'JSCPP').catch(() => {}); ensureLight('csharp.js', 'CSharpMini').catch(() => {}); };
+if ('requestIdleCallback' in window) requestIdleCallback(preloadLight, { timeout: 3000 }); else setTimeout(preloadLight, 1200);
