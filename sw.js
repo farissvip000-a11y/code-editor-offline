@@ -1,6 +1,6 @@
 /* Offline-first: shell precached; full engines (Pyodide, Clang, Roslyn via
    jsDelivr) runtime-cached on first download, then airplane mode. */
-const SHELL = 'shell-v4';
+const SHELL = 'shell-v5';
 const ENGINES = 'engines-v1';
 const SHELL_FILES = ['./', 'index.html', 'style.css?v=4', 'app.js?v=4', 'csharp.js',
   'vendor/JSCPP.es5.min.js', 'manifest.webmanifest', 'icon.svg'];
