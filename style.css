@@ -237,3 +237,8 @@ button{touch-action:manipulation}
 .set-row.danger .set-ico{background:linear-gradient(135deg,#ff2d55,#c9184a)}
 #fileList .del{color:#ff5c7a;font-size:17px;min-width:44px;min-height:44px}
 @media(max-width:340px){#sidebar{width:94vw}.set-txt small{display:none}.set-row{min-height:48px!important}}
+
+/* v14: Editor button on the main screen top bar (Fariss) */
+#btnEditorHome{display:block;background:var(--panel);border:1px solid var(--border);color:#fff;font-size:15px;font-weight:800;min-width:76px;min-height:48px;border-radius:12px;padding:8px 10px}
+#btnEditorHome.active{border-color:var(--accent2);color:var(--accent2);box-shadow:inset 0 0 0 1px var(--accent2)}
+@media(max-width:760px){#btnEditorHome{min-width:72px;min-height:48px}}

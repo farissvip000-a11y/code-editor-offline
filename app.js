@@ -152,6 +152,7 @@ function render() {
   const ar = state.lang === 'ar';
   document.documentElement.lang = state.lang; document.documentElement.dir = ar ? 'rtl' : 'ltr';
   $('btnLang').textContent = ar ? 'EN' : 'عربي';
+  const eh=$('btnEditorHome'); if(eh) eh.textContent = ar ? '✎ محرر' : '✎ Editor';
   $('appTitle').textContent = ar ? 'محرر الأكواد' : 'Code Editor';
   $('appSub').textContent = ar ? 'أوفلاين كامل بعد أول تحميل' : 'Fully offline after first load';
   document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -534,6 +535,7 @@ function showPreview() {
 function setPanel(name) {
   document.body.dataset.panel = name;
   document.querySelectorAll('#mobileNav button').forEach(b => b.classList.toggle('active', b.dataset.panel === name));
+  const eh = $('btnEditorHome'); if (eh) eh.classList.toggle('active', name === 'editor');
   if (name !== 'preview') $('previewPane').hidden = true;
   const bd = $('drawerBackdrop'); if (bd) bd.hidden = !(name === 'files' || name === 'engines');
 }
@@ -635,6 +637,7 @@ $('btnFormat').onclick = formatCode;
 $('btnComplete').onclick = complete;
 $('btnPreview').onclick = showPreview;
 $('btnPreviewClose').onclick = () => { setPanel('editor'); $('editor').focus(); };
+$('btnEditorHome').onclick = () => { closeFileMenu(); closeConsole(); setPanel('editor'); $('editor').focus(); };
 $('btnPreviewRefresh').onclick = showPreview;
 $('btnFiles').onclick = () => setPanel(document.body.dataset.panel === 'files' ? 'editor' : 'files');
 document.querySelectorAll('#mobileNav button').forEach(b => b.onclick = () => { if (b.dataset.panel === 'preview') showPreview(); else if (b.dataset.panel === 'output') { setPanel('output'); openConsole(); } else setPanel(b.dataset.panel); });
