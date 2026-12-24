@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>محرر الأكواد — Code Editor Offline</title>
+<meta name="theme-color" content="#0b1020">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="midnight">
+<header id="topbar">
+  <div class="brand"><span class="logo">&lt;/&gt;</span><div><strong id="appTitle">محرر الأكواد</strong><small id="appSub">أوفلاين كامل بعد أول تحميل</small></div></div>
+  <div class="top-actions">
+    <span id="netBadge" class="badge ok">●</span>
+    <button id="btnLang" class="ghost" title="العربية / English">EN</button>
+    <select id="themeSel" title="Theme">
+      <option value="midnight">Midnight</option><option value="dracula">Dracula</option>
+      <option value="ocean">Ocean</option><option value="sunset">Sunset</option><option value="light">Light</option>
+    </select>
+    <button id="btnFontMinus" class="ghost">A−</button><button id="btnFontPlus" class="ghost">A+</button>
+    <button id="btnRun" class="run">▶ <span data-i18n="run">تشغيل</span></button>
+  </div>
+</header>
+<div id="layout">
+  <aside id="sidebar">
+    <div class="side-head"><span data-i18n="files">الملفات</span>
+      <span><button id="btnNewFile" class="mini" title="New file">＋</button>
+      <button id="btnImport" class="mini" title="Import">⬆</button>
+      <button id="btnExport" class="mini" title="Export project">⬇</button></span></div>
+    <ul id="fileList"></ul>
+    <div class="side-head"><span data-i18n="engines">محركات أوفلاين</span></div>
+    <div id="engines"></div>
+    <p class="hint" id="sizeHint"></p>
+  </aside>
+  <main id="main">
+    <div id="tabs"></div>
+    <div id="toolbar">
+      <button id="btnUndo" class="ghost">↩</button><button id="btnRedo" class="ghost">↪</button>
+      <button id="btnFormat" class="ghost" data-i18n="format">تنسيق</button>
+      <button id="btnSearch" class="ghost" data-i18n="search">بحث</button>
+      <button id="btnComplete" class="ghost" data-i18n="complete">إكمال</button>
+      <button id="btnPreview" class="ghost" data-i18n="preview">معاينة</button>
+      <span id="langBadge" class="badge"></span><span id="saveBadge" class="badge ok"></span>
+    </div>
+    <div id="searchBar" hidden>
+      <input id="searchInput" placeholder="بحث…"><input id="replaceInput" placeholder="استبدال…">
+      <button id="btnFindNext" class="ghost">التالي</button><button id="btnReplaceAll" class="ghost">استبدال الكل</button>
+      <button id="btnSearchClose" class="ghost">✕</button>
+    </div>
+    <div id="editorWrap" dir="ltr">
+      <pre id="lineNums">1</pre>
+      <div id="codeArea">
+        <pre id="highlight" aria-hidden="true"><code></code></pre>
+        <textarea id="editor" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+        <ul id="completeBox" hidden></ul>
+      </div>
+    </div>
+    <section id="bottom">
+      <div class="bottom-head"><span data-i18n="output">الإخراج</span><span id="runInfo"></span>
+        <button id="btnClearOut" class="mini">✕</button></div>
+      <pre id="output" dir="ltr"></pre>
+      <label class="stdin-label"><span data-i18n="stdin">الإدخال (stdin)</span>
+        <textarea id="stdin" dir="ltr" rows="2" placeholder="5"></textarea></label>
+    </section>
+  </main>
+  <section id="previewPane" hidden>
+    <div class="bottom-head"><span data-i18n="preview">معاينة</span><button id="btnPreviewClose" class="mini">✕</button></div>
+    <iframe id="previewFrame" sandbox="allow-scripts" title="preview"></iframe>
+  </section>
+</div>
+<input type="file" id="fileInput" hidden multiple>
+<script src="csharp.js"></script>
+<script src="vendor/JSCPP.es5.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

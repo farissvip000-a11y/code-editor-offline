@@ -1,0 +1,245 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const PYODIDE_BASE = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
+/* Measured wire sizes (gzip, 2026-12-24): pyodide.js 5960 + asm.wasm 2991722 +
+   asm.js 240835 + python_stdlib.zip 2306344 + lock 21673 = 5,566,534 B ≈ 5.31 MiB.
+   JSCPP vendored in repo: 619,555 B raw, ≈136,906 B gzip. CSharpMini: in app bundle. */
+const SIZES = { python: '≈5.31 MiB', cpp: '≈0.13 MiB', csharp: '≈0.003 MiB', js: '0 MiB', html: '0 MiB' };
+const TEMPLATES = {
+  'main.py': 'name = input("name: ")\nfor i in range(1, 6):\n    print(name, i, i * i)\n',
+  'main.cpp': '#include <iostream>\nusing namespace std;\nint main() {\n    int x;\n    cin >> x;\n    cout << x * 2 << endl;\n    return 0;\n}\n',
+  'Program.cs': 'using System;\nclass Program {\n    static void Main() {\n        int x = int.Parse(Console.ReadLine());\n        Console.WriteLine($"double = {x * 2}");\n    }\n}\n',
+  'main.js': 'const xs = [1, 2, 3, 4];\nconsole.log(xs.map(x => x * x).join(", "));\n',
+  'index.html': '<!doctype html>\n<html><head><style>body{font-family:sans-serif;background:#0b1020;color:#fff;text-align:center;padding:40px}h1{color:#00d4ff}</style></head>\n<body><h1>Hello 👋</h1><p>Edit me and press Preview.</p></body></html>\n'
+};
+const LANGS = { py: 'Python', cpp: 'C++', cc: 'C++', cxx: 'C++', cs: 'C#', js: 'JavaScript', html: 'HTML', css: 'CSS', json: 'JSON', md: 'Markdown', txt: 'Text' };
+const KEYWORDS = {
+  py: 'def return if elif else for while import from class print input range len int str float list dict True False None and or not in is lambda try except with as pass break continue'.split(' '),
+  cpp: 'int double float char bool void return if else for while do switch case break continue class struct public private namespace using cout cin endl string vector include main true false const static new delete'.split(' '),
+  cs: 'using System Console WriteLine ReadLine class static void int double string bool var return if else for while foreach switch case break new public private true false Math Parse'.split(' '),
+  js: 'const let var function return if else for while class new console log document querySelector async await Promise map filter reduce'.split(' ')
+};
+let state = load() || { files: { ...TEMPLATES }, active: 'main.py', open: ['main.py', 'main.cpp', 'Program.cs'], theme: 'midnight', lang: 'ar', font: 15 };
+let pyodide = null, pyodideLoading = null;
+function load() { try { return JSON.parse(localStorage.getItem('code-editor-v1')); } catch { return null; } }
+function save() { localStorage.setItem('code-editor-v1', JSON.stringify(state)); $('saveBadge').textContent = state.lang === 'ar' ? '✓ محفوظ تلقائيًا' : '✓ autosaved'; }
+function ext(name) { return (name.split('.').pop() || '').toLowerCase(); }
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function highlight(code, e) {
+  const kw = KEYWORDS[e === 'cc' || e === 'cxx' ? 'cpp' : e] || [];
+  let s = esc(code);
+  s = s.replace(/(\/\/[^\n]*|#[^\n]*)/g, '\u0001$1\u0002');
+  s = s.replace(/(&quot;[^&]*?&quot;|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g, '<span class="tok-str">$1</span>');
+  if (kw.length) s = s.replace(new RegExp('\\b(' + kw.join('|') + ')\\b', 'g'), '<span class="tok-kw">$1</span>');
+  s = s.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+  s = s.replace(/\u0001([^\u0002]*)\u0002/g, '<span class="tok-com">$1</span>');
+  return s + '\n';
+}
+function render() {
+  document.body.dataset.theme = state.theme; $('themeSel').value = state.theme;
+  document.documentElement.style.setProperty('--fs', state.font + 'px');
+  const ar = state.lang === 'ar';
+  document.documentElement.lang = state.lang; document.documentElement.dir = ar ? 'rtl' : 'ltr';
+  $('btnLang').textContent = ar ? 'EN' : 'عربي';
+  $('appTitle').textContent = ar ? 'محرر الأكواد' : 'Code Editor';
+  $('appSub').textContent = ar ? 'أوفلاين كامل بعد أول تحميل' : 'Fully offline after first load';
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const m = { run: ['تشغيل', 'Run'], files: ['الملفات', 'Files'], engines: ['محركات أوفلاين', 'Offline engines'], format: ['تنسيق', 'Format'], search: ['بحث', 'Search'], complete: ['إكمال', 'Complete'], preview: ['معاينة', 'Preview'], output: ['الإخراج', 'Output'], stdin: ['الإدخال (stdin)', 'Input (stdin)'] };
+    if (m[el.dataset.i18n]) el.textContent = m[el.dataset.i18n][ar ? 0 : 1];
+  });
+  $('fileList').innerHTML = Object.keys(state.files).sort().map(n =>
+    `<li class="${n === state.active ? 'active' : ''}" data-file="${esc(n)}"><span>${esc(n)}</span><button class="del" data-del="${esc(n)}" title="delete">✕</button></li>`).join('');
+  $('tabs').innerHTML = state.open.map(n => `<button class="tab ${n === state.active ? 'active' : ''}" data-tab="${esc(n)}">${esc(n)}</button>`).join('');
+  const code = state.files[state.active] ?? '';
+  if ($('editor').value !== code) $('editor').value = code;
+  syncEditor();
+  $('langBadge').textContent = (LANGS[ext(state.active)] || 'Text') + ' · ' + state.active;
+  $('netBadge').textContent = navigator.onLine ? (ar ? '● متصل' : '● online') : (ar ? '● أوفلاين' : '● offline');
+  renderEngines(); save();
+}
+function syncEditor() {
+  const code = $('editor').value;
+  $('highlight').querySelector('code').innerHTML = highlight(code, ext(state.active));
+  $('lineNums').textContent = code.split('\n').map((_, i) => i + 1).join('\n');
+  const st = $('editor').scrollTop, sl = $('editor').scrollLeft;
+  $('highlight').scrollTop = st; $('highlight').scrollLeft = sl; $('lineNums').scrollTop = st;
+}
+function openFile(name) {
+  if (!(name in state.files)) return;
+  state.active = name; if (!state.open.includes(name)) state.open.push(name); render(); $('editor').focus();
+}
+async function engineCached() {
+  if (!('caches' in window)) return false;
+  const c = await caches.open('engines-v1');
+  return !!(await c.match(PYODIDE_BASE + 'pyodide.asm.wasm'));
+}
+async function renderEngines() {
+  const ar = state.lang === 'ar';
+  const pyReady = await engineCached().catch(() => false);
+  const rows = [
+    ['Python (Pyodide كامل)', SIZES.python, pyReady ? (ar ? '✓ جاهز أوفلاين' : '✓ offline ready') : (ar ? 'نزّل مرة واحدة' : 'download once'), 'py'],
+    ['C++ (JSCPP)', SIZES.cpp, ar ? '✓ مضمّن أوفلاين' : '✓ bundled offline', ''],
+    ['C# (مفسر تعليمي)', SIZES.csharp, ar ? '✓ مضمّن أوفلاين' : '✓ bundled offline', ''],
+    ['JavaScript / HTML', '0 MiB', ar ? '✓ أوفلاين' : '✓ offline', '']
+  ];
+  $('engines').innerHTML = rows.map(r => `<div class="engine"><b>${r[0]}</b><small>${r[1]} · ${r[2]}</small>${r[3] && !pyReady ? `<button id="btnDlPy">⬇ ${ar ? 'تنزيل Python' : 'Download Python'} (${SIZES.python})</button>` : ''}</div>`).join('');
+  $('sizeHint').textContent = ar
+    ? 'المجموع لو نزّلت كل شيء: ≈5.45 MiB مرة واحدة، وبعدها وضع الطيران. C++ وC# مجموعة تعليمية لا مترجم كامل.'
+    : 'Total if you download everything: ≈5.45 MiB once, then airplane mode. C++/C# are educational subsets, not full compilers.';
+  const b = $('btnDlPy'); if (b) b.onclick = () => ensurePython(true);
+}
+function out(text, err) { const o = $('output'); o.textContent = text; o.className = err ? 'err' : ''; }
+async function ensurePython(manual) {
+  if (pyodide) return pyodide;
+  if (pyodideLoading) return pyodideLoading;
+  out((state.lang === 'ar' ? 'جارٍ تحميل محرك Python (' + SIZES.python + ' أول مرة، ثم أوفلاين)…' : 'Loading Python engine (' + SIZES.python + ' first time, then offline)…'));
+  pyodideLoading = (async () => {
+    if (!window.loadPyodide) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = PYODIDE_BASE + 'pyodide.js'; s.onload = res; s.onerror = () => rej(new Error('Python engine not downloaded yet — connect once to download ' + SIZES.python)); document.head.appendChild(s); });
+    pyodide = await window.loadPyodide({ indexURL: PYODIDE_BASE });
+    renderEngines();
+    return pyodide;
+  })();
+  try { return await pyodideLoading; } finally { pyodideLoading = null; }
+}
+async function run() {
+  const name = state.active, code = $('editor').value, input = $('stdin').value, e = ext(name);
+  state.files[name] = code; save();
+  $('btnRun').disabled = true; const t0 = performance.now();
+  try {
+    let result = '';
+    if (e === 'py') {
+      const py = await ensurePython();
+      const lines = input.split(/\r?\n/); let li = 0; let buf = '';
+      py.setStdout({ batched: s => { buf += s + '\n'; } });
+      py.setStderr({ batched: s => { buf += s + '\n'; } });
+      py.setStdin({ stdin: () => (li < lines.length ? lines[li++] + '\n' : null) });
+      await py.runPythonAsync(code);
+      result = buf;
+    } else if (e === 'cpp' || e === 'cc' || e === 'cxx') {
+      let buf = '';
+      const exit = window.JSCPP.run(code, input.endsWith('\n') || !input ? input : input + '\n', { stdio: { write: s => { buf += s; } }, maxTimeout: 10000 });
+      result = buf + (exit ? '\n[exit ' + exit + ']' : '');
+    } else if (e === 'cs') {
+      result = window.CSharpMini.run(code, input);
+    } else if (e === 'js') {
+      result = await runJS(code, input);
+    } else if (e === 'html') {
+      showPreview(); result = state.lang === 'ar' ? 'المعاينة مفتوحة ✓' : 'Preview open ✓';
+    } else if (e === 'json') {
+      result = JSON.stringify(JSON.parse(code), null, 2);
+    } else {
+      result = code;
+    }
+    out(result || (state.lang === 'ar' ? '(لا إخراج)' : '(no output)'));
+  } catch (err) {
+    let msg = String(err && err.message || err);
+    if (/must return a value/.test(msg)) msg += state.lang === 'ar' ? '\nتلميح: أضف return 0; في نهاية main()' : '\nHint: add return 0; at the end of main()';
+    out(msg, true);
+  } finally {
+    $('btnRun').disabled = false;
+    $('runInfo').textContent = Math.round(performance.now() - t0) + ' ms';
+  }
+}
+function runJS(code, input) {
+  return new Promise((resolve, reject) => {
+    const workerSrc = `let __out='';const console={log:(...a)=>{__out+=a.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' ')+'\\n'},error:(...a)=>{__out+=a.join(' ')+'\\n'}};const __input=${JSON.stringify(input)};onmessage=()=>{try{eval(${JSON.stringify(code)});postMessage({ok:true,out:__out})}catch(e){postMessage({ok:false,out:__out+e.message})}}`;
+    const w = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
+    const timer = setTimeout(() => { w.terminate(); reject(new Error('Timeout 10s')); }, 10000);
+    w.onmessage = ev => { clearTimeout(timer); w.terminate(); ev.data.ok ? resolve(ev.data.out) : reject(new Error(ev.data.out)); };
+    w.onerror = ev => { clearTimeout(timer); w.terminate(); reject(new Error(ev.message)); };
+    w.postMessage(1);
+  });
+}
+function showPreview() {
+  const html = state.files['index.html'] || $('editor').value;
+  $('previewPane').hidden = false;
+  $('previewFrame').srcdoc = html;
+}
+function formatCode() {
+  const e = ext(state.active); let lines = $('editor').value.split('\n'), depth = 0;
+  if (e === 'py') { out(state.lang === 'ar' ? 'تنسيق Python: المسافات جزء من اللغة، لم أغيّرها.' : 'Python indentation is syntax; left unchanged.'); return; }
+  lines = lines.map(raw => {
+    const t = raw.trim(); if (!t) return '';
+    if (/^[})\]]/.test(t)) depth = Math.max(0, depth - 1);
+    const line = '    '.repeat(depth) + t;
+    if (/[{(\[]$/.test(t)) depth++;
+    return line;
+  });
+  $('editor').value = lines.join('\n'); state.files[state.active] = $('editor').value; render();
+}
+function complete() {
+  const ta = $('editor'), pos = ta.selectionStart;
+  const before = ta.value.slice(0, pos), word = (before.match(/[\w]+$/) || [''])[0];
+  const pool = [...new Set([...(KEYWORDS[ext(state.active)] || []), ...ta.value.match(/[A-Za-z_]\w{2,}/g) || []])];
+  const hits = pool.filter(w => w.startsWith(word) && w !== word).slice(0, 8);
+  const box = $('completeBox');
+  if (!hits.length) { box.hidden = true; return; }
+  box.innerHTML = hits.map(h => `<li>${esc(h)}</li>`).join('');
+  box.hidden = false; box.style.left = '60px'; box.style.top = '50px';
+  box.querySelectorAll('li').forEach(li => li.onclick = () => {
+    ta.setRangeText(li.textContent, pos - word.length, pos, 'end');
+    box.hidden = true; state.files[state.active] = ta.value; render(); ta.focus();
+  });
+}
+$('editor').addEventListener('input', () => { state.files[state.active] = $('editor').value; syncEditor(); save(); });
+$('editor').addEventListener('scroll', syncEditor);
+$('editor').addEventListener('keydown', ev => {
+  if (ev.key === 'Tab') { ev.preventDefault(); document.execCommand('insertText', false, '    '); }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { ev.preventDefault(); run(); }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === ' ') { ev.preventDefault(); complete(); }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); save(); }
+  if (ev.key === 'Escape') $('completeBox').hidden = true;
+});
+document.addEventListener('click', ev => {
+  const f = ev.target.closest('[data-file]'), t = ev.target.closest('[data-tab]'), d = ev.target.closest('[data-del]');
+  if (d) { ev.stopPropagation(); const n = d.dataset.del; if (confirm('Delete ' + n + '?')) { delete state.files[n]; state.open = state.open.filter(x => x !== n); if (state.active === n) state.active = Object.keys(state.files)[0] || 'main.py'; if (!Object.keys(state.files).length) state.files = { ...TEMPLATES }; render(); } return; }
+  if (f) openFile(f.dataset.file);
+  if (t) openFile(t.dataset.tab);
+});
+$('btnRun').onclick = run;
+$('btnLang').onclick = () => { state.lang = state.lang === 'ar' ? 'en' : 'ar'; render(); };
+$('themeSel').onchange = e => { state.theme = e.target.value; render(); };
+$('btnFontPlus').onclick = () => { state.font = Math.min(24, state.font + 1); render(); };
+$('btnFontMinus').onclick = () => { state.font = Math.max(11, state.font - 1); render(); };
+$('btnUndo').onclick = () => { $('editor').focus(); document.execCommand('undo'); };
+$('btnRedo').onclick = () => { $('editor').focus(); document.execCommand('redo'); };
+$('btnFormat').onclick = formatCode;
+$('btnComplete').onclick = complete;
+$('btnPreview').onclick = showPreview;
+$('btnPreviewClose').onclick = () => { $('previewPane').hidden = true; };
+$('btnClearOut').onclick = () => out('');
+$('btnSearch').onclick = () => { $('searchBar').hidden = !$('searchBar').hidden; $('searchInput').focus(); };
+$('btnSearchClose').onclick = () => { $('searchBar').hidden = true; };
+$('btnFindNext').onclick = () => {
+  const q = $('searchInput').value; if (!q) return;
+  const ta = $('editor'); const i = ta.value.indexOf(q, ta.selectionEnd);
+  const at = i >= 0 ? i : ta.value.indexOf(q);
+  if (at >= 0) { ta.focus(); ta.setSelectionRange(at, at + q.length); }
+};
+$('btnReplaceAll').onclick = () => {
+  const q = $('searchInput').value; if (!q) return;
+  $('editor').value = $('editor').value.split(q).join($('replaceInput').value);
+  state.files[state.active] = $('editor').value; render();
+};
+$('btnNewFile').onclick = () => {
+  const name = prompt(state.lang === 'ar' ? 'اسم الملف (مثال: folder/test.py)' : 'File name (e.g. folder/test.py)');
+  if (!name) return;
+  if (!(name in state.files)) state.files[name] = TEMPLATES[name] || '';
+  openFile(name);
+};
+$('btnExport').onclick = () => {
+  const blob = new Blob([JSON.stringify({ app: 'code-editor-offline', files: state.files }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'code-project.json'; a.click();
+};
+$('btnImport').onclick = () => $('fileInput').click();
+$('fileInput').onchange = async ev => {
+  for (const file of ev.target.files) {
+    const text = await file.text();
+    try { const j = JSON.parse(text); if (j.files) { Object.assign(state.files, j.files); continue; } } catch {}
+    state.files[file.name] = text;
+  }
+  render();
+};
+window.addEventListener('online', render); window.addEventListener('offline', render);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+render();
