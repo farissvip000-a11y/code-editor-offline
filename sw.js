@@ -1,8 +1,8 @@
 /* Offline-first: shell precached; full engines (Pyodide, Clang, Roslyn via
    jsDelivr) runtime-cached on first download, then airplane mode. */
-const SHELL = 'shell-v6';
+const SHELL = 'shell-v7';
 const ENGINES = 'engines-v1';
-const SHELL_FILES = ['./', 'index.html', 'style.css?v=5', 'app.js?v=5', 'csharp.js',
+const SHELL_FILES = ['./', 'index.html', 'style.css?v=6', 'app.js?v=6', 'csharp.js',
   'vendor/JSCPP.es5.min.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));

@@ -173,7 +173,13 @@ function markErrorLine(msg) {
   $('editor').scrollTop = Math.max(0, (errorLine - 3) * lh); syncEditor();
   return (ar ? '⚠ خطأ في السطر ' + errorLine + ' (مميز بالأحمر في المحرر)\n' : '⚠ Error on line ' + errorLine + ' (highlighted in red)\n') + msg;
 }
-function out(text, err) { const o = $('output'); o.textContent = text; o.className = err ? 'err' : ''; }
+function out(text, err) { const o = $('output'); o.textContent = text; o.className = err ? 'err' : ''; const co = $('consoleOutput'); if (co) { co.textContent = text; co.className = err ? 'err' : ''; } }
+function openConsole() {
+  $('consoleStdin').value = $('stdin').value;
+  $('consoleInfo').textContent = state.active;
+  $('consolePane').hidden = false;
+}
+function closeConsole() { $('consolePane').hidden = true; setPanel('editor'); $('editor').focus(); }
 async function ensurePython(manual) {
   if (pyodide) return pyodide;
   if (pyodideLoading) return pyodideLoading;
@@ -244,7 +250,7 @@ async function prepareEngine(which) {
 async function run() {
   const name = state.active, code = $('editor').value, input = $('stdin').value, e = ext(name);
   state.files[name] = code; save();
-  errorLine = 0; syncEditor(); $('btnRun').disabled = true; $('btnRunBig').disabled = true; const t0 = performance.now(); if (window.innerWidth <= 760 && ext(name) !== 'html') setPanel('output');
+  errorLine = 0; syncEditor(); $('btnRun').disabled = true; $('btnRunBig').disabled = true; $('btnConsoleRun').disabled = true; const t0 = performance.now(); if (e !== 'html') { out(''); openConsole(); }
   try {
     let result = '';
     if (e === 'py') {
@@ -282,8 +288,9 @@ async function run() {
     if (/must return a value/.test(msg)) msg += state.lang === 'ar' ? '\nتلميح: أضف return 0; في نهاية main()' : '\nHint: add return 0; at the end of main()';
     out(markErrorLine(msg), true);
   } finally {
-    $('btnRun').disabled = false; $('btnRunBig').disabled = false;
+    $('btnRun').disabled = false; $('btnRunBig').disabled = false; $('btnConsoleRun').disabled = false;
     $('runInfo').textContent = Math.round(performance.now() - t0) + ' ms';
+    $('consoleInfo').textContent = name + ' · ' + Math.round(performance.now() - t0) + ' ms';
   }
 }
 function jsSyntaxLine(code) {
@@ -371,6 +378,9 @@ document.addEventListener('click', ev => {
 });
 $('btnRun').onclick = run;
 $('btnRunBig').onclick = run;
+$('btnConsoleRun').onclick = () => { $('stdin').value = $('consoleStdin').value; run(); };
+$('btnConsoleBack').onclick = closeConsole;
+$('consoleStdin').addEventListener('input', () => { $('stdin').value = $('consoleStdin').value; });
 $('btnTools').onclick = () => document.body.classList.toggle('tools-open');
 document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openFile(b.dataset.open));
 $('btnLang').onclick = () => { state.lang = state.lang === 'ar' ? 'en' : 'ar'; render(); };
@@ -399,7 +409,7 @@ $('btnPreview').onclick = showPreview;
 $('btnPreviewClose').onclick = () => { setPanel('editor'); $('editor').focus(); };
 $('btnPreviewRefresh').onclick = showPreview;
 $('btnFiles').onclick = () => setPanel(document.body.dataset.panel === 'files' ? 'editor' : 'files');
-document.querySelectorAll('#mobileNav button').forEach(b => b.onclick = () => { if (b.dataset.panel === 'preview') showPreview(); else setPanel(b.dataset.panel); });
+document.querySelectorAll('#mobileNav button').forEach(b => b.onclick = () => { if (b.dataset.panel === 'preview') showPreview(); else if (b.dataset.panel === 'output') { setPanel('output'); openConsole(); } else setPanel(b.dataset.panel); });
 $('btnClearOut').onclick = () => out('');
 $('btnSearch').onclick = () => { document.body.classList.remove('tools-open'); $('searchBar').hidden = !$('searchBar').hidden; $('searchInput').focus(); };
 $('btnSearchClose').onclick = () => { $('searchBar').hidden = true; };

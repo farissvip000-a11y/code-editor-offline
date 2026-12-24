@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="محرر الأكواد">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body data-theme="midnight">
 <header id="topbar">
@@ -45,7 +45,7 @@
     <div id="langChips">
       <button data-open="main.py">🐍 Python</button><button data-open="main.cpp">C++</button>
       <button data-open="Program.cs">C#</button><button data-open="index.html">HTML</button>
-      <button id="btnTools">⋯ أدوات</button>
+      <button id="btnTools">⋯ أدوات</button><button id="btnRunBig">▶ RUN</button>
     </div>
     <div id="toolbar">
       <button id="btnCopy" class="ghost">نسخ</button><button id="btnPaste" class="ghost">لصق</button>
@@ -83,7 +83,16 @@
     <iframe id="previewFrame" sandbox="allow-scripts" title="preview"></iframe>
   </section>
 </div>
-<button id="btnRunBig">▶ RUN</button>
+<section id="consolePane" hidden aria-label="output">
+  <div id="consoleHead">
+    <button id="btnConsoleBack">✕ رجوع للمحرر</button>
+    <span id="consoleInfo"></span>
+    <button id="btnConsoleRun">▶ RUN</button>
+  </div>
+  <pre id="consoleOutput" dir="ltr"></pre>
+  <label id="consoleStdinWrap"><span>الإدخال (stdin)</span>
+    <textarea id="consoleStdin" dir="ltr" rows="2" placeholder="اكتب الإدخال هنا ثم RUN"></textarea></label>
+</section>
 <nav id="mobileNav">
   <button data-panel="editor" class="active">✎<span>المحرر</span></button>
   <button data-panel="files">🗂<span>الملفات</span></button>
@@ -94,6 +103,6 @@
 <input type="file" id="fileInput" hidden multiple>
 <script src="csharp.js"></script>
 <script src="vendor/JSCPP.es5.min.js"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
