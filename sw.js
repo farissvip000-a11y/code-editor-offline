@@ -1,9 +1,11 @@
-/* Offline-first: shell precached; full engines (Pyodide, Clang, Roslyn via
-   jsDelivr) runtime-cached on first download, then airplane mode. */
-const SHELL = 'shell-v10';
+/* Offline-first + strong cache break: shell code is network-first (1.2s
+   timeout, cache fallback) so a new version reaches the phone immediately;
+   full engines runtime-cached on first download, then airplane mode.
+   JSCPP (620KB) is NOT precached — CppMini ships with the page. */
+const SHELL = 'shell-v11';
 const ENGINES = 'engines-v1';
-const SHELL_FILES = ['./', 'index.html', 'style.css?v=9', 'app.js?v=9', 'csharp.js',
-  'vendor/JSCPP.es5.min.js', 'manifest.webmanifest', 'icon.svg'];
+const SHELL_FILES = ['./', 'index.html', 'style.css?v=10', 'app.js?v=10', 'cpp.js?v=10',
+  'csharp.js?v=10', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
 });
@@ -28,6 +30,24 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin === location.origin) {
+    const isCode = e.request.mode === 'navigate' || /\.(html|js|css)$/.test(url.pathname);
+    if (isCode) {
+      e.respondWith((async () => {
+        const cache = await caches.open(SHELL);
+        try {
+          const res = await Promise.race([
+            fetch(e.request, { cache: 'no-store' }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 1200))
+          ]);
+          if (res.ok) cache.put(e.request, res.clone());
+          return res;
+        } catch {
+          return (await cache.match(e.request, { ignoreSearch: true })) ||
+                 (await cache.match('index.html')) || fetch(e.request);
+        }
+      })());
+      return;
+    }
     e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).then(res => {
       const copy = res.clone();
       caches.open(SHELL).then(c => c.put(e.request, copy));

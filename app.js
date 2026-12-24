@@ -85,7 +85,8 @@ async function downloadEngineFiles(which){
   d.got=d.total; d.phase='preparing'; paintDl(which);
 }
 
-let state = load() || { files: { ...TEMPLATES }, active: 'main.py', open: ['main.py', 'main.cpp', 'Program.cs'], theme: 'midnight', lang: 'ar', font: 15 };
+let state = load() || { files: { ...TEMPLATES }, active: 'main.py', open: ['main.py', 'main.cpp', 'Program.cs'], theme: 'midnight', lang: 'ar', font: 15, recent: [], project: '' };
+state.recent = state.recent || [];
 let pyodide = null, pyodideLoading = null, errorLine = 0;
 /* Chunked storage: meta + per-file 256KB chunks, so 100k+ line files never
    JSON-stringify the whole project on a keystroke. Debounced 400ms. */
@@ -100,7 +101,7 @@ function load() {
         for (let i = 0; i < cnt; i++) t += localStorage.getItem('ce2:' + n + ':' + i) || '';
         files[n] = t;
       }
-      return { files, active: meta.active, open: meta.open, theme: meta.theme, lang: meta.lang, font: meta.font };
+      return { files, active: meta.active, open: meta.open, theme: meta.theme, lang: meta.lang, font: meta.font, recent: meta.recent || [], project: meta.project || '' };
     }
     return JSON.parse(localStorage.getItem('code-editor-v1'));
   } catch { return null; }
@@ -122,7 +123,7 @@ function saveNow() {
     }
     for (const n of Object.keys(prev.chunks || {})) if (!(n in chunks))
       for (let i = 0; i < prev.chunks[n]; i++) localStorage.removeItem('ce2:' + n + ':' + i);
-    localStorage.setItem('code-editor-v2', JSON.stringify({ names, chunks, active: state.active, open: state.open, theme: state.theme, lang: state.lang, font: state.font }));
+    localStorage.setItem('code-editor-v2', JSON.stringify({ names, chunks, active: state.active, open: state.open, theme: state.theme, lang: state.lang, font: state.font, recent: state.recent || [], project: state.project || '' }));
     localStorage.removeItem('code-editor-v1');
     dirtyFiles.clear();
     $('saveBadge').textContent = state.lang === 'ar' ? '✓ محفوظ تلقائيًا' : '✓ autosaved';
@@ -178,6 +179,10 @@ function render() {
   $('langBadge').textContent = (LANGS[ext(state.active)] || 'Text') + ' · ' + state.active;
   $('netBadge').textContent = navigator.onLine ? (ar ? '● متصل' : '● online') : (ar ? '● أوفلاين' : '● offline');
   document.querySelectorAll('#langChips [data-open]').forEach(b=>b.classList.toggle('active',b.dataset.open===state.active));
+  const df=$('drawerFile'), dl=$('drawerLine');
+  if(df) df.textContent = (state.project ? state.project + ' / ' : '') + state.active;
+  if(dl) dl.textContent = 'Line: 1/' + _lines.length + ' · ' + (LANGS[ext(state.active)] || 'Text');
+  renderRecent();
   save();
 }
 let _lines = [], _linesFor = null, _syncQueued = false;
@@ -203,6 +208,7 @@ function syncEditor() {
 function queueSync() { if (!_syncQueued) { _syncQueued = true; requestAnimationFrame(() => { _syncQueued = false; syncEditor(); }); } }
 function openFile(name) {
   if (!(name in state.files)) return;
+  state.recent = [name, ...(state.recent || []).filter(x => x !== name)].slice(0, 8);
   state.active = name; if (!state.open.includes(name)) state.open.push(name); render(); if (window.innerWidth <= 760) setPanel('editor'); $('editor').focus();
 }
 async function engineCached() {
@@ -221,8 +227,8 @@ async function renderEngines() {
   ];
   $('engines').innerHTML = rows.map(r => `<div class="engine"><b>${r[0]}</b><small>${r[1]} · ${r[2]}</small>${r[3] ? `<button data-dl="${r[3]}" ${(dlState[r[3]]&&(dlState[r[3]].phase==='downloading'||dlState[r[3]].phase==='preparing'))?'disabled':''}>⬇ ${ar ? 'تنزيل وتجهيز' : 'Download & prepare'} (${r[1]})</button><div data-dlbox="${r[3]}">${dlHTML(r[3])}</div>` : ''}</div>`).join('');
   $('sizeHint').textContent = ar
-    ? 'نزّل كل لغة براها حسب نتك. المجموع لو نزّلت الكل ≈49.5 MiB مرة واحدة، وبعدها وضع الطيران. بدون تنزيل، C++ وC# يشتغلوا بالمفسر الخفيف المضمّن (مجموعة تعليمية).'
-    : 'Download each language separately. All together ≈49.5 MiB once, then airplane mode. Without downloading, C++/C# use the bundled light subset interpreters.';
+    ? 'نزّل كل لغة براها حسب نتك. المجموع لو نزّلت الكل ≈49.5 MiB مرة واحدة، وبعدها وضع الطيران. بدون تنزيل، C++ وC# يشتغلوا فوريًا بالمفسر الخفيف المضمّن.'
+    : 'Download each language separately. All together ≈49.5 MiB once, then airplane mode. Without downloading, C++/C# run instantly with the bundled light interpreters.';
   bindDlButtons();
 
 }
@@ -337,22 +343,29 @@ async function fullEngineCached(which) {
     return !!(await c.match(probe));
   } catch { return false; }
 }
-async function runCppInstant(code, input) {
-  await ensureLight('vendor/JSCPP.es5.min.js', 'JSCPP');
-  let buf = '';
-  const exit = window.JSCPP.run(code, input.endsWith('\n') || !input ? input : input + '\n',
-    { stdio: { write: s => { buf += s; } }, maxTimeout: 8000 });
-  return buf + (exit ? '\n[exit ' + exit + ']' : '');
+/* Instant: CppMini/CSharpMini are already loaded with the page (cpp.js ~8KB
+   gzip, csharp.js ~3KB) — RUN never downloads or parses the 620KB JSCPP.
+   JSCPP is only a fallback for constructs outside the instant subset. */
+function runCppInstant(code, input) {
+  try { return window.CppMini.run(code, input); }
+  catch (e) {
+    if (!e || e.code !== 'CPP_UNSUPPORTED') throw e;
+    return (async () => {
+      await ensureLight('vendor/JSCPP.es5.min.js', 'JSCPP');
+      let buf = '';
+      const exit = window.JSCPP.run(code, input.endsWith('\n') || !input ? input : input + '\n',
+        { stdio: { write: s => { buf += s; } }, maxTimeout: 8000 });
+      return buf + (exit ? '\n[exit ' + exit + ']' : '');
+    })();
+  }
 }
-async function runCsInstant(code, input) {
-  await ensureLight('csharp.js', 'CSharpMini');
-  return window.CSharpMini.run(code, input);
-}
+function runCsInstant(code, input) { return window.CSharpMini.run(code, input); }
 async function run() {
   materialize();
-  const name = state.active, code = state.files[name], input = $('stdin').value, e = ext(name);
-  state.files[name] = code; dirtyFiles.add(name); saveNow();
-  errorLine = 0; syncEditor(); $('btnRun').disabled = true; const fab=$('btnRunFab'); if(fab)fab.disabled=true; const t0 = performance.now(); if (e !== 'html') { out(''); openConsole(); }
+  const name = state.active, code = _win ? state.files[name] : $('editor').value, input = $('stdin').value, e = ext(name);
+  state.files[name] = code; dirtyFiles.add(name);
+  if (errorLine) { errorLine = 0; syncEditor(); }
+  $('btnRun').disabled = true; const fab=$('btnRunFab'); if(fab)fab.disabled=true; const t0 = performance.now(); if (e !== 'html') { out(''); openConsole(); }
   try {
     let result = '';
     if (e === 'py') {
@@ -391,7 +404,7 @@ async function run() {
     out(markErrorLine(msg)+'\n[Program finished]', true);
   } finally {
     $('btnRun').disabled = false; const fab=$('btnRunFab'); if(fab)fab.disabled=false;
-    $('runInfo').textContent = Math.round(performance.now() - t0) + ' ms';
+    $('runInfo').textContent = Math.round(performance.now() - t0) + ' ms'; save();
   }
 }
 function jsSyntaxLine(code) {
@@ -571,7 +584,14 @@ $('fileInput').onchange = async ev => {
   render();
 };
 window.addEventListener('online', render); window.addEventListener('offline', render);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloaded || sessionStorage.getItem('ce-sw-reloaded')) return;
+    swReloaded = true; sessionStorage.setItem('ce-sw-reloaded', '1'); location.reload();
+  });
+}
 
 document.querySelectorAll('[data-proxy]').forEach(b=>b.onclick=()=>{const t=$(b.dataset.proxy); if(t)t.click(); if(b.dataset.proxy!=='btnPreview')setPanel('editor');});
 $('drawerStdin').addEventListener('input',()=>{$('stdin').value=$('drawerStdin').value;});
@@ -597,6 +617,73 @@ document.querySelectorAll('[data-theme-set]').forEach(b=>b.onclick=()=>{state.th
 render();
 setPanel('editor');
 if ('requestIdleCallback' in window) requestIdleCallback(() => renderEngines(), { timeout: 2000 }); else setTimeout(renderEngines, 800);
-/* Preload light C++/C# interpreters while idle so first RUN is instant. */
-const preloadLight = () => { ensureLight('vendor/JSCPP.es5.min.js', 'JSCPP').catch(() => {}); ensureLight('csharp.js', 'CSharpMini').catch(() => {}); };
-if ('requestIdleCallback' in window) requestIdleCallback(preloadLight, { timeout: 3000 }); else setTimeout(preloadLight, 1200);
+/* No heavy preload: CppMini/CSharpMini ship with the page, RUN is instant. */
+
+/* ---- File menu (top bar) + organized drawer (reference images) ---- */
+function toast(msg) {
+  const t = $('toast'); if (!t) return;
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, 2200);
+}
+function downloadBlob(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/plain;charset=utf-8' }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function renderRecent() {
+  const names = (state.recent || []).filter(n => n in state.files);
+  const html = names.length
+    ? names.map(n => '<button data-recent="' + esc(n) + '">🕘 ' + esc(n) + '</button>').join('')
+    : '<div class="menu-empty">لا ملفات أخيرة بعد</div>';
+  for (const id of ['recentList', 'recentListSide']) { const el = $(id); if (el) el.innerHTML = html; }
+  document.querySelectorAll('[data-recent]').forEach(b => b.onclick = () => { closeFileMenu(); setPanel('editor'); openFile(b.dataset.recent); });
+}
+function closeFileMenu() { const m = $('fileMenu'); if (m) m.hidden = true; $('btnFiles').setAttribute('aria-expanded', 'false'); }
+function fileAction(action) {
+  const ar = state.lang === 'ar';
+  closeFileMenu();
+  materialize(); if (!_win) state.files[state.active] = $('editor').value;
+  if (action === 'new') { $('btnNewFile').click(); }
+  else if (action === 'open') { $('fileInput').click(); }
+  else if (action === 'save') {
+    dirtyFiles.add(state.active); saveNow();
+    downloadBlob(state.active.split('/').pop(), state.files[state.active]);
+    toast(ar ? '✓ اتحفظ ' + state.active : '✓ Saved ' + state.active);
+  } else if (action === 'saveas') {
+    const name = prompt(ar ? 'حفظ باسم (مثال: test.cpp)' : 'Save as (e.g. test.cpp)', state.active);
+    if (!name) return;
+    state.files[name] = state.files[state.active]; dirtyFiles.add(name);
+    openFile(name); saveNow();
+    downloadBlob(name.split('/').pop(), state.files[name]);
+    toast(ar ? '✓ اتحفظ باسم ' + name : '✓ Saved as ' + name);
+  } else if (action === 'close') {
+    const closing = state.active;
+    state.open = state.open.filter(x => x !== closing);
+    if (!state.open.length) state.open = [Object.keys(state.files).find(n => n !== closing) || closing];
+    state.active = state.open[state.open.length - 1];
+    render(); setPanel('editor');
+    toast(ar ? 'اتقفل ' + closing + ' (موجود في Recent files)' : 'Closed ' + closing + ' (in Recent files)');
+  } else if (action === 'upgrade') {
+    const name = prompt(ar ? 'اسم المشروع' : 'Project name', state.project || 'my-project');
+    if (!name) return;
+    state.project = name; dirtyFiles.add(state.active); saveNow(); render();
+    downloadBlob(name + '-project.json', JSON.stringify({ app: 'code-editor-offline', project: name, files: state.files }, null, 2), 'application/json');
+    toast(ar ? '⬆ بقى مشروع: ' + name : '⬆ Upgraded to project: ' + name);
+  }
+}
+document.querySelectorAll('[data-file-action]').forEach(b => b.onclick = () => fileAction(b.dataset.fileAction));
+$('btnFiles').onclick = ev => {
+  ev.stopPropagation();
+  const m = $('fileMenu'); renderRecent();
+  m.hidden = !m.hidden;
+  $('btnFiles').setAttribute('aria-expanded', String(!m.hidden));
+};
+document.addEventListener('click', ev => {
+  const m = $('fileMenu');
+  if (m && !m.hidden && !m.contains(ev.target)) closeFileMenu();
+});
+const _exp2 = $('btnExport2'), _imp2 = $('btnImport2');
+if (_exp2) _exp2.onclick = () => $('btnExport').click();
+if (_imp2) _imp2.onclick = () => $('fileInput').click();
+renderRecent();
