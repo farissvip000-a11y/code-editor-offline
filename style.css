@@ -93,3 +93,10 @@ button:hover{border-color:var(--accent)} .run{background:linear-gradient(135deg,
  #highlight,#editor{white-space:pre-wrap;overflow-wrap:anywhere}
  body[data-panel=preview] #btnRunBig{display:none}
 }
+.dlbox{margin-top:8px;border:1px solid var(--border);border-radius:10px;padding:9px;background:var(--panel2)}
+.dlbox.ok{color:#2ecc71}.dlbox.err{color:#ff6b6b}
+.dlmsg{font-weight:700;margin-bottom:6px}
+.dlbar{height:14px;border-radius:8px;background:rgba(127,127,127,.25);overflow:hidden}
+.dlfill{height:100%;background:linear-gradient(90deg,#00d4ff,#2ecc71);border-radius:8px;transition:width .2s}
+.dlmeta{font-family:ui-monospace,monospace;font-size:13px;margin-top:6px;text-align:center}
+.dlbox button{min-height:44px}

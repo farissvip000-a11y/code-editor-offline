@@ -25,6 +25,66 @@ const KEYWORDS = {
   cs: 'using System Console WriteLine ReadLine class static void int double string bool var return if else for while foreach switch case break new public private true false Math Parse'.split(' '),
   js: 'const let var function return if else for while class new console log document querySelector async await Promise map filter reduce'.split(' ')
 };
+
+/* Download manifests: [url, raw bytes after decompression] measured 2026-12-24.
+   Progress counts streamed bytes; wire (gzip) totals are the SIZES labels. */
+const CS_BASE = 'https://cdn.jsdelivr.net/npm/@code-playpad/csharp-toolchain@0.1.0/dist/';
+const CPP_BASE = 'https://cdn.jsdelivr.net/npm/@code-playpad/cpp-toolchain@1.0.0/dist/';
+const DL_MANIFESTS = {
+  py: [['pyodide.js',14761],['pyodide.asm.js',1229099],['pyodide.asm.wasm',10088051],['python_stdlib.zip',2341872],['pyodide-lock.json',106335]].map(f=>[PYODIDE_BASE+f[0],f[1]]),
+  cpp: [[PLAYPAD,78295],[CPP_BASE+'clang.js',74300],[CPP_BASE+'clang.wasm',42578038],[CPP_BASE+'lld.js',71711],[CPP_BASE+'lld.wasm',23228304],[CPP_BASE+'sysroot.tar',29009920]],
+  cs: [[PLAYPAD,78295],[CS_BASE+'_framework/Microsoft.CodeAnalysis.CSharp.df8hfd5o8z.wasm',6828825],[CS_BASE+'refs.pack',6046672],[CS_BASE+'_framework/System.Private.CoreLib.7henw1oe7e.wasm',4870425],[CS_BASE+'_framework/System.Private.Xml.ihpa1sp5u8.wasm',3096857],[CS_BASE+'_framework/Microsoft.CodeAnalysis.erp1n29u9n.wasm',3048217],[CS_BASE+'_framework/dotnet.native.a6k1euv12n.wasm',3001771],[CS_BASE+'_framework/System.Data.Common.zrj82y4hfd.wasm',1007893],[CS_BASE+'_framework/System.Private.DataContractSerialization.45rz0h7hbh.wasm',849173],[CS_BASE+'_framework/System.Text.Encoding.CodePages.r4fb0qucdq.wasm',732437],[CS_BASE+'_framework/System.Security.Cryptography.isqs0vklct.wasm',643861],[CS_BASE+'_framework/System.Text.Json.rfs8iutklf.wasm',638741],[CS_BASE+'_framework/System.Linq.Expressions.rrm2f8e4yg.wasm',565013],[CS_BASE+'_framework/System.Reflection.Metadata.vkm0bf1n4h.wasm',493333],[CS_BASE+'_framework/System.Linq.AsyncEnumerable.p5kf8px69a.wasm',446229],[CS_BASE+'_framework/dotnet.js',80782]]
+};
+const dlState = {}; /* which -> {phase, got, total, speed, eta, msg, ctrl} */
+function fmtMB(b){ return (b/1048576).toFixed(b>=10485760?1:2); }
+function dlHTML(which){
+  const d = dlState[which]; if(!d) return '';
+  const ar = state.lang==='ar';
+  const pct = d.total ? Math.min(100, Math.floor(d.got/d.total*100)) : 0;
+  if(d.phase==='downloading'||d.phase==='preparing'){
+    const eta = d.eta==null?'—':(d.eta>=60?Math.ceil(d.eta/60)+(ar?' دقيقة':' min'):Math.ceil(d.eta)+(ar?' ثانية':' s'));
+    return `<div class="dlbox" role="status" aria-live="polite"><div class="dlmsg">${d.phase==='preparing'?(ar?'⏳ جاري التجهيز…':'⏳ Preparing…'):(ar?'⬇ جاري التنزيل…':'⬇ Downloading…')}</div>`
+      +`<div class="dlbar"><div class="dlfill" style="width:${pct}%"></div></div>`
+      +`<div class="dlmeta" dir="ltr">${fmtMB(d.got)} / ${fmtMB(d.total)} MiB · ${pct}% · ${fmtMB(d.speed||0)} MiB/s · ETA ${eta}</div>`
+      +(d.phase==='downloading'?`<button class="dlcancel" data-dlcancel="${which}">${ar?'✕ إلغاء التنزيل':'✕ Cancel'}</button>`:'')+`</div>`;
+  }
+  if(d.phase==='done') return `<div class="dlbox ok" role="status">✓ ${esc(d.msg||'')}</div>`;
+  if(d.phase==='error') return `<div class="dlbox err" role="alert">⚠ ${esc(d.msg||'')}<button data-dl="${which}">↻ ${ar?'إعادة المحاولة':'Retry'}</button></div>`;
+  return '';
+}
+function paintDl(which){
+  const el=document.querySelector(`[data-dlbox="${which}"]`);
+  if(el){ el.innerHTML=dlHTML(which); bindDlButtons(); }
+}
+function bindDlButtons(){
+  document.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>prepareEngine(b.dataset.dl));
+  document.querySelectorAll('[data-dlcancel]').forEach(b=>b.onclick=()=>{ const d=dlState[b.dataset.dlcancel]; if(d&&d.ctrl) d.ctrl.abort(); });
+}
+async function downloadEngineFiles(which){
+  const files=DL_MANIFESTS[which], total=files.reduce((a,f)=>a+f[1],0);
+  const d=dlState[which]={phase:'downloading',got:0,total,speed:0,eta:null,ctrl:new AbortController()};
+  paintDl(which);
+  const cache=('caches' in window)?await caches.open('engines-v1'):null;
+  const t0=performance.now(); let lastPaint=0;
+  for(const [url] of files){
+    const res=await fetch(url,{signal:d.ctrl.signal});
+    if(!res.ok) throw new Error('HTTP '+res.status+' '+url.split('/').pop());
+    const chunks=[];
+    if(res.body&&res.body.getReader){
+      const reader=res.body.getReader();
+      for(;;){ const {done,value}=await reader.read(); if(done)break;
+        chunks.push(value); d.got+=value.length;
+        const el=(performance.now()-t0)/1000;
+        if(el>0.3){ d.speed=d.got/el; d.eta=d.speed>0?Math.max(0,(d.total-d.got)/d.speed):null; }
+        if(performance.now()-lastPaint>200){ lastPaint=performance.now(); paintDl(which); }
+      }
+    } else { const buf=await res.arrayBuffer(); chunks.push(new Uint8Array(buf)); d.got+=buf.byteLength; }
+    if(cache){ try{ await cache.put(url,new Response(new Blob(chunks),{headers:{'Content-Type':res.headers.get('Content-Type')||'application/octet-stream'}})); }catch(e){} }
+    paintDl(which);
+  }
+  d.got=d.total; d.phase='preparing'; paintDl(which);
+}
+
 let state = load() || { files: { ...TEMPLATES }, active: 'main.py', open: ['main.py', 'main.cpp', 'Program.cs'], theme: 'midnight', lang: 'ar', font: 15 };
 let pyodide = null, pyodideLoading = null, errorLine = 0;
 function load() { try { return JSON.parse(localStorage.getItem('code-editor-v1')); } catch { return null; } }
@@ -92,11 +152,11 @@ async function renderEngines() {
     ['C# (Roslyn حقيقي · .NET WASM)', SIZES.csharp, ar ? 'نزّل مرة واحدة ثم أوفلاين · خفيف مضمّن احتياطيًا' : 'download once, then offline · light fallback bundled', 'cs'],
     ['JavaScript / HTML', '0 MiB', ar ? '✓ أوفلاين' : '✓ offline', '']
   ];
-  $('engines').innerHTML = rows.map(r => `<div class="engine"><b>${r[0]}</b><small>${r[1]} · ${r[2]}</small>${r[3] ? `<button data-dl="${r[3]}">⬇ ${ar ? 'تنزيل وتجهيز' : 'Download & prepare'} (${r[1]})</button>` : ''}</div>`).join('');
+  $('engines').innerHTML = rows.map(r => `<div class="engine"><b>${r[0]}</b><small>${r[1]} · ${r[2]}</small>${r[3] ? `<button data-dl="${r[3]}" ${(dlState[r[3]]&&(dlState[r[3]].phase==='downloading'||dlState[r[3]].phase==='preparing'))?'disabled':''}>⬇ ${ar ? 'تنزيل وتجهيز' : 'Download & prepare'} (${r[1]})</button><div data-dlbox="${r[3]}">${dlHTML(r[3])}</div>` : ''}</div>`).join('');
   $('sizeHint').textContent = ar
     ? 'نزّل كل لغة براها حسب نتك. المجموع لو نزّلت الكل ≈49.5 MiB مرة واحدة، وبعدها وضع الطيران. بدون تنزيل، C++ وC# يشتغلوا بالمفسر الخفيف المضمّن (مجموعة تعليمية).'
     : 'Download each language separately. All together ≈49.5 MiB once, then airplane mode. Without downloading, C++/C# use the bundled light subset interpreters.';
-  document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => prepareEngine(b.dataset.dl));
+  bindDlButtons();
 
 }
 function parseErrorLine(msg) {
@@ -157,12 +217,29 @@ async function runFull(lang, code, input) {
 }
 async function prepareEngine(which) {
   const ar = state.lang === 'ar';
+  if (dlState[which] && (dlState[which].phase==='downloading'||dlState[which].phase==='preparing')) return;
+  if (!navigator.onLine) {
+    dlState[which]={phase:'error',msg:ar?'ما في نت هسي — وصّل النت واضغط إعادة المحاولة':'No connection — connect and retry'};
+    paintDl(which); out(dlState[which].msg,true); return;
+  }
+  /* Immediate visible feedback before any network work */
+  dlState[which]={phase:'downloading',got:0,total:DL_MANIFESTS[which].reduce((a,f)=>a+f[1],0),speed:0,eta:null,ctrl:null};
+  paintDl(which);
+  out(ar?'⬇ جاري التنزيل… تابع الشريط في لوحة المحركات':'⬇ Downloading… watch the bar in Engines');
   try {
-    if (which === 'py') { await ensurePython(true); out(ar ? '✓ Python الكامل جاهز أوفلاين' : '✓ Full Python ready offline'); return; }
-    out(ar ? 'جارٍ تنزيل المحرك الكامل مرة واحدة ثم يشتغل أوفلاين…' : 'Downloading full engine once, then it works offline…');
-    if (which === 'cpp') out(await runFull('cpp', '#include <iostream>\nint main(){std::cout<<"✓ C++ Clang ready";}', ''));
-    else out(await runFull('csharp', 'using System; class P{static void Main(){Console.WriteLine("✓ C# Roslyn ready");}}', ''));
-  } catch (e) { out(String(e && e.message || e), true); }
+    await downloadEngineFiles(which);
+    let msg;
+    if (which === 'py') { await ensurePython(true); msg=ar?'Python الكامل جاهز أوفلاين':'Full Python ready offline'; }
+    else if (which === 'cpp') { await runFull('cpp', '#include <iostream>\nint main(){std::cout<<"ok";}', ''); msg=ar?'C++ Clang جاهز أوفلاين':'C++ Clang ready offline'; }
+    else { await runFull('csharp', 'using System; class P{static void Main(){Console.WriteLine("ok");}}', ''); msg=ar?'C# Roslyn جاهز أوفلاين':'C# Roslyn ready offline'; }
+    dlState[which]={phase:'done',msg};
+    paintDl(which); out('✓ '+msg);
+    setTimeout(()=>renderEngines(),400);
+  } catch (e) {
+    const cancelled = e && e.name==='AbortError';
+    dlState[which]={phase:'error',msg:cancelled?(ar?'اتلغى التنزيل':'Download cancelled'):((ar?'فشل التنزيل: ':'Download failed: ')+String(e&&e.message||e))};
+    paintDl(which); out(dlState[which].msg,true);
+  }
 }
 async function run() {
   const name = state.active, code = $('editor').value, input = $('stdin').value, e = ext(name);
