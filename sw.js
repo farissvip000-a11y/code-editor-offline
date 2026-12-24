@@ -2,10 +2,10 @@
    timeout, cache fallback) so a new version reaches the phone immediately;
    full engines runtime-cached on first download, then airplane mode.
    JSCPP (620KB) is NOT precached — CppMini ships with the page. */
-const SHELL = 'shell-v15';
+const SHELL = 'shell-v16';
 const ENGINES = 'engines-v1';
-const SHELL_FILES = ['./', 'index.html', 'style.css?v=14', 'app.js?v=14', 'python.js?v=14', 'cpp.js?v=14',
-  'csharp.js?v=14', 'manifest.webmanifest', 'icon.svg'];
+const SHELL_FILES = ['./', 'index.html', 'style.css?v=15', 'app.js?v=15', 'python.js?v=15', 'cpp.js?v=15',
+  'csharp.js?v=15', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
 });

@@ -656,10 +656,17 @@ $('btnReplaceAll').onclick = () => {
   state.files[state.active] = $('editor').value; render();
 };
 $('btnNewFile').onclick = () => {
-  const name = prompt(state.lang === 'ar' ? 'اسم الملف (مثال: folder/test.py)' : 'File name (e.g. folder/test.py)');
-  if (!name) return;
-  if (!(name in state.files)) state.files[name] = TEMPLATES[name] || '';
+  /* Fariss: New = instantly a fresh file, every line empty, no old/template code */
+  materialize(); if (!_win) state.files[state.active] = $('editor').value;
+  const e = ext(state.active) || 'py';
+  let name = 'new.' + e, i = 1;
+  while (name in state.files) name = 'new' + (i++) + '.' + e;
+  state.files[name] = '';
+  dirtyFiles.add(name);
   openFile(name);
+  $('editor').value = '';
+  clearError(); syncEditor(); save(name); setPanel('editor'); $('editor').focus();
+  toast(state.lang === 'ar' ? '📄 ملف جديد فاضي: ' + name : '📄 New empty file: ' + name);
 };
 $('btnExport').onclick = () => {
   const blob = new Blob([JSON.stringify({ app: 'code-editor-offline', files: state.files }, null, 2)], { type: 'application/json' });
