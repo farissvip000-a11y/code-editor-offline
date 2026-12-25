@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="محرر الأكواد">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body data-theme="midnight">
 <header id="topbar">
@@ -94,7 +94,7 @@
     <button class="set-row" data-proxy="btnLang"><span class="set-ico">🌐</span><span class="set-txt"><b>اللغة · Language</b><small>عربي / English</small></span><span class="set-end" id="langVal">عربي</span></button>
       <div class="set-row static"><span class="set-ico">⚡</span><span class="set-txt"><b>كل اللغات فورية</b><small>Python · C++ · C# · JS · HTML</small></span><span class="set-end">✓</span></div>
       <div class="set-row static"><span class="set-ico">⛔</span><span class="set-txt"><b>الخطأ لحظي في المحرر</b><small>Error + تظليل السطر الغلط</small></span><span class="set-end">✓</span></div>
-      <div class="set-row static"><span class="set-ico">ℹ</span><span class="set-txt"><b>حول · About</b><small>محرر أكواد أوفلاين · v18</small></span><span class="set-end" id="aboutNet">●</span></div>
+      <div class="set-row static"><span class="set-ico">ℹ</span><span class="set-txt"><b>حول · About</b><small>محرر أكواد أوفلاين · v20</small></span><span class="set-end" id="aboutNet">●</span></div>
     </div>
     <div class="side-section danger-zone"><div class="side-head"><span>🗑 حذف · Delete</span></div><div class="drawer-menu">
       <button class="set-row danger" id="btnDeleteCurrent"><span class="set-ico">🗑</span><span class="set-txt"><b>حذف الملف الحالي</b><small>منفصل وبطلب تأكيد</small></span><span class="set-end">›</span></button>
@@ -105,6 +105,10 @@
     <div id="langChips" aria-label="languages">
       <button data-open="main.py">Python</button><button data-open="main.cpp">C++</button>
       <button data-open="Program.cs">C#</button><button data-open="main.js">JS</button><button data-open="index.html">HTML</button>
+    </div>
+    <div id="editBar" hidden>
+      <button type="button" id="btnEditCopy">⧉ نسخ</button><button type="button" id="btnEditPaste">📋 لصق</button>
+      <button type="button" id="btnEditSelect">☰ تحديد</button><button type="button" id="btnEditBack">← رجوع</button>
     </div>
     <div id="toolbar">
       <button id="btnCopy" class="ghost">نسخ</button><button id="btnPaste" class="ghost">لصق</button>
@@ -158,9 +162,9 @@
 </nav>
 <input type="file" id="fileInput" hidden multiple>
 <div id="toast" hidden role="status"></div>
-<script src="python.js?v=19"></script>
-<script src="cpp.js?v=19"></script>
-<script src="csharp.js?v=19"></script>
-<script src="app.js?v=19"></script>
+<script src="python.js?v=20"></script>
+<script src="cpp.js?v=20"></script>
+<script src="csharp.js?v=20"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

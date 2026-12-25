@@ -692,10 +692,15 @@ function goEditor() {
   $('previewPane').hidden = true;
   const bd = $('drawerBackdrop'); if (bd) bd.hidden = true;
   setPanel('editor');
+  $('editBar').hidden = false; /* Fariss: نسخ/لصق/تحديد/رجوع appear on pressing محرر */
   try { $('editor').focus({ preventScroll: true }); } catch (_) { $('editor').focus(); }
   if (was !== 'editor') toast(state.lang === 'ar' ? '✎ المحرر' : '✎ Editor');
 }
 $('btnEditorHome').addEventListener('click', goEditor);
+$('btnEditCopy').onclick = async () => { await clip('copy'); toast('✓ اتنسخ'); };
+$('btnEditPaste').onclick = async () => { await clip('paste'); toast('✓ اتلصق'); };
+$('btnEditSelect').onclick = () => { $('editor').focus(); $('editor').select(); toast('✓ اتحدد الكل'); };
+$('btnEditBack').onclick = () => { $('editBar').hidden = true; $('consolePane').hidden = true; $('previewPane').hidden = true; setPanel('editor'); $('editor').focus({ preventScroll: true }); };
 $('btnPreviewRefresh').onclick = showPreview;
 $('btnFiles').onclick = () => setPanel(document.body.dataset.panel === 'files' ? 'editor' : 'files');
 document.querySelectorAll('#mobileNav button').forEach(b => b.onclick = () => { if (b.dataset.panel === 'editor') goEditor(); else if (b.dataset.panel === 'preview') showPreview(); else if (b.dataset.panel === 'output') { setPanel('output'); openConsole(); } else setPanel(b.dataset.panel); });
