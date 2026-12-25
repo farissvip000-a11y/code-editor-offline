@@ -60,26 +60,56 @@ function bindDlButtons(){
   document.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>prepareEngine(b.dataset.dl));
   document.querySelectorAll('[data-dlcancel]').forEach(b=>b.onclick=()=>{ const d=dlState[b.dataset.dlcancel]; if(d&&d.ctrl) d.ctrl.abort(); });
 }
+const ENGINE_VERIFIED_KEY='ce-engine-verified-v1';
+function engineVerified(which){ try{ return !!JSON.parse(localStorage.getItem(ENGINE_VERIFIED_KEY)||'{}')[which]; }catch{ return false; } }
+function setEngineVerified(which,ok){ try{ const m=JSON.parse(localStorage.getItem(ENGINE_VERIFIED_KEY)||'{}'); if(ok)m[which]=1; else delete m[which]; localStorage.setItem(ENGINE_VERIFIED_KEY,JSON.stringify(m)); }catch{} }
+async function engineFilesCached(which){
+  if(!('caches' in window)) return false;
+  const c=await caches.open('engines-v1');
+  for(const [url] of DL_MANIFESTS[which]){ if(!(await c.match(url))) return false; }
+  return true;
+}
+function mimeFor(url){ if(url.endsWith('.js'))return 'text/javascript'; if(url.endsWith('.wasm'))return 'application/wasm'; if(url.endsWith('.json'))return 'application/json'; if(url.endsWith('.zip'))return 'application/zip'; return 'application/octet-stream'; }
 async function downloadEngineFiles(which){
   const files=DL_MANIFESTS[which], total=files.reduce((a,f)=>a+f[1],0);
-  const d=dlState[which]={phase:'downloading',got:0,total,speed:0,eta:null,ctrl:new AbortController()};
+  const d=dlState[which]={phase:'downloading',got:0,total,speed:0,eta:null,ctrl:null};
   paintDl(which);
   const cache=('caches' in window)?await caches.open('engines-v1'):null;
   const t0=performance.now(); let lastPaint=0;
-  for(const [url] of files){
-    const res=await fetch(url,{signal:d.ctrl.signal});
-    if(!res.ok) throw new Error('HTTP '+res.status+' '+url.split('/').pop());
-    const chunks=[];
-    if(res.body&&res.body.getReader){
-      const reader=res.body.getReader();
-      for(;;){ const {done,value}=await reader.read(); if(done)break;
-        chunks.push(value); d.got+=value.length;
-        const el=(performance.now()-t0)/1000;
-        if(el>0.3){ d.speed=d.got/el; d.eta=d.speed>0?Math.max(0,(d.total-d.got)/d.speed):null; }
-        if(performance.now()-lastPaint>200){ lastPaint=performance.now(); paintDl(which); }
-      }
-    } else { const buf=await res.arrayBuffer(); chunks.push(new Uint8Array(buf)); d.got+=buf.byteLength; }
-    if(cache){ try{ await cache.put(url,new Response(new Blob(chunks),{headers:{'Content-Type':res.headers.get('Content-Type')||'application/octet-stream'}})); }catch(e){} }
+  for(const [url,size] of files){
+    if(cache){ const hit=await cache.match(url); if(hit){ const b=await hit.clone().arrayBuffer().catch(()=>null);
+      /* Reuse only a complete, correctly-sized copy; a partial/corrupt one is re-downloaded. */
+      if(b && Math.abs(b.byteLength-size)<=Math.max(1024,size*0.02)){ d.got+=size; paintDl(which); continue; }
+      await cache.delete(url); } }
+    let lastErr=null, done=false;
+    for(let attempt=1; attempt<=3 && !done; attempt++){
+      try{
+        d.ctrl=new AbortController();
+        const res=await fetch(url,{signal:d.ctrl.signal});
+        if(!res.ok) throw new Error('HTTP '+res.status+' '+url.split('/').pop());
+        const chunks=[]; let got=0;
+        if(res.body&&res.body.getReader){
+          const reader=res.body.getReader();
+          for(;;){ const {done:fin,value}=await reader.read(); if(fin)break;
+            chunks.push(value); got+=value.length; d.got+=value.length;
+            const el=(performance.now()-t0)/1000;
+            if(el>0.3){ d.speed=d.got/el; d.eta=d.speed>0?Math.max(0,(d.total-d.got)/d.speed):null; }
+            if(performance.now()-lastPaint>200){ lastPaint=performance.now(); paintDl(which); }
+          }
+        } else { const buf=await res.arrayBuffer(); chunks.push(new Uint8Array(buf)); got=buf.byteLength; d.got+=got; }
+        if(got<size*0.9) throw new Error('incomplete download: '+url.split('/').pop()+' '+got+'/'+size);
+        if(cache){
+          /* fetch() already decompressed the body: storing it with the original
+             Content-Encoding: gzip header makes later loads fail ("Failed to fetch").
+             Store plain bytes with a clean Content-Type only. */
+          await cache.put(url,new Response(new Blob(chunks),{headers:{'Content-Type':mimeFor(url)}}));
+          if(!(await cache.match(url))) throw new Error('cache store failed: '+url.split('/').pop());
+        }
+        done=true;
+      }catch(e){ lastErr=e; if(e&&e.name==='AbortError') throw e;
+        if(attempt<3) await new Promise(r=>setTimeout(r,600*attempt)); }
+    }
+    if(!done) throw lastErr||new Error('download failed: '+url.split('/').pop());
     paintDl(which);
   }
   d.got=d.total; d.phase='preparing'; paintDl(which);
@@ -216,18 +246,21 @@ function openFile(name) {
   state.recent = [name, ...(state.recent || []).filter(x => x !== name)].slice(0, 8);
   state.active = name; if (!state.open.includes(name)) state.open.push(name); clearError(); render(); if (window.innerWidth <= 760) setPanel('editor'); $('editor').focus();
 }
-async function engineCached() {
-  if (!('caches' in window)) return false;
-  const c = await caches.open('engines-v1');
-  return !!(await c.match(PYODIDE_BASE + 'pyodide.asm.wasm'));
-}
 async function renderEngines() {
   const ar = state.lang === 'ar';
-  const pyReady = await engineCached().catch(() => false);
+  const ready = {};
+  for (const w of ['py','cpp','cs']) {
+    const err = dlState[w] && dlState[w].phase === 'error';
+    ready[w] = !err && engineVerified(w) && await engineFilesCached(w).catch(() => false);
+    if (!ready[w] && engineVerified(w) && !err) setEngineVerified(w, false);
+  }
+  const note = w => ready[w] ? (ar ? '✓ جاهز أوفلاين' : '✓ offline ready')
+    : (dlState[w] && dlState[w].phase === 'error' ? (ar ? 'غير جاهز — أعد المحاولة' : 'not ready — retry')
+    : (ar ? 'نزّل مرة واحدة ثم أوفلاين · خفيف مضمّن احتياطيًا' : 'download once, then offline · light fallback bundled'));
   const rows = [
-    ['Python (CPython كامل · Pyodide)', SIZES.python, pyReady ? (ar ? '✓ جاهز أوفلاين' : '✓ offline ready') : (ar ? 'نزّل مرة واحدة' : 'download once'), 'py'],
-    ['C++ (Clang حقيقي · C++20)', SIZES.cpp, ar ? 'نزّل مرة واحدة ثم أوفلاين · خفيف مضمّن احتياطيًا' : 'download once, then offline · light fallback bundled', 'cpp'],
-    ['C# (Roslyn حقيقي · .NET WASM)', SIZES.csharp, ar ? 'نزّل مرة واحدة ثم أوفلاين · خفيف مضمّن احتياطيًا' : 'download once, then offline · light fallback bundled', 'cs'],
+    ['Python (CPython كامل · Pyodide)', SIZES.python, note('py'), 'py'],
+    ['C++ (Clang حقيقي · C++20)', SIZES.cpp, note('cpp'), 'cpp'],
+    ['C# (Roslyn حقيقي · .NET WASM)', SIZES.csharp, note('cs'), 'cs'],
     ['JavaScript / HTML', '0 MiB', ar ? '✓ أوفلاين' : '✓ offline', '']
   ];
   $('engines').innerHTML = rows.map(r => `<div class="engine"><b>${r[0]}</b><small>${r[1]} · ${r[2]}</small>${r[3] ? `<button data-dl="${r[3]}" ${(dlState[r[3]]&&(dlState[r[3]].phase==='downloading'||dlState[r[3]].phase==='preparing'))?'disabled':''}>⬇ ${ar ? 'تنزيل وتجهيز' : 'Download & prepare'} (${r[1]})</button><div data-dlbox="${r[3]}">${dlHTML(r[3])}</div>` : ''}</div>`).join('');
@@ -235,7 +268,6 @@ async function renderEngines() {
     ? 'نزّل كل لغة براها حسب نتك. المجموع لو نزّلت الكل ≈49.5 MiB مرة واحدة، وبعدها وضع الطيران. بدون تنزيل، C++ وC# يشتغلوا فوريًا بالمفسر الخفيف المضمّن.'
     : 'Download each language separately. All together ≈49.5 MiB once, then airplane mode. Without downloading, C++/C# run instantly with the bundled light interpreters.';
   bindDlButtons();
-
 }
 function parseErrorLine(msg) {
   const text = String(msg || '');
@@ -349,28 +381,36 @@ async function ensurePython(manual) {
   try { return await pyodideLoading; } finally { pyodideLoading = null; }
 }
 
-let playpadLoading = null, playpadEl = null;
-function ensurePlaypad() {
-  if (playpadEl) return Promise.resolve(playpadEl);
-  if (playpadLoading) return playpadLoading;
-  playpadLoading = new Promise((resolve, reject) => {
+let playpadScriptLoading = null; const playpadEls = {};
+function loadPlaypadScript() {
+  if (customElements.get('code-playpad')) return Promise.resolve();
+  if (playpadScriptLoading) return playpadScriptLoading;
+  playpadScriptLoading = new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.type = 'module'; s.src = PLAYPAD;
-    s.onload = () => {
-      playpadEl = document.createElement('code-playpad');
-      playpadEl.setAttribute('language', 'cpp');
-      playpadEl.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:200px;visibility:hidden';
-      document.body.appendChild(playpadEl);
-      resolve(playpadEl);
-    };
-    s.onerror = () => { playpadLoading = null; const e = new Error('full engine not downloaded yet — connect once to download it'); e.code = 'NOT_DOWNLOADED'; reject(e); };
+    s.onload = () => customElements.whenDefined('code-playpad').then(resolve, reject);
+    s.onerror = () => { playpadScriptLoading = null; const e = new Error('full engine not downloaded yet — connect once to download it'); e.code = 'NOT_DOWNLOADED'; reject(e); };
     document.head.appendChild(s);
   });
-  return playpadLoading;
+  return playpadScriptLoading;
+}
+async function ensurePlaypad(lang) {
+  await loadPlaypadScript();
+  if (!playpadEls[lang]) {
+    const el = document.createElement('code-playpad');
+    el.setAttribute('language', lang);
+    el.setAttribute('entry', lang === 'csharp' ? 'Program.cs' : 'main.cpp');
+    el.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:200px;visibility:hidden';
+    document.body.appendChild(el);
+    playpadEls[lang] = el;
+  }
+  return playpadEls[lang];
 }
 async function runFull(lang, code, input) {
-  const el = await ensurePlaypad();
-  el.language = lang; el.code = code; el.stdin = input;
+  const el = await ensurePlaypad(lang);
+  const entry = lang === 'csharp' ? 'Program.cs' : 'main.cpp';
+  el.files = { [entry]: code }; /* replace whole project: no stray main.cpp in a C# project */
+  el.entry = entry; el.stdin = input;
   const r = await el.run();
   if (!r) throw new Error('no result from full engine');
   const text = (r.stdout || '') + (r.stderr ? (r.stdout ? '\n' : '') + r.stderr : '') + (r.hint ? '\n' + r.hint : '');
@@ -394,13 +434,15 @@ async function prepareEngine(which) {
     if (which === 'py') { await ensurePython(true); msg=ar?'Python الكامل جاهز أوفلاين':'Full Python ready offline'; }
     else if (which === 'cpp') { await runFull('cpp', '#include <iostream>\nint main(){std::cout<<"ok";}', ''); msg=ar?'C++ Clang جاهز أوفلاين':'C++ Clang ready offline'; }
     else { await runFull('csharp', 'using System; class P{static void Main(){Console.WriteLine("ok");}}', ''); msg=ar?'C# Roslyn جاهز أوفلاين':'C# Roslyn ready offline'; }
+    setEngineVerified(which,true);
     dlState[which]={phase:'done',msg};
     paintDl(which); out('✓ '+msg);
     setTimeout(()=>renderEngines(),400);
   } catch (e) {
     const cancelled = e && e.name==='AbortError';
+    setEngineVerified(which,false);
     dlState[which]={phase:'error',msg:cancelled?(ar?'اتلغى التنزيل':'Download cancelled'):((ar?'فشل التنزيل: ':'Download failed: ')+String(e&&e.message||e))};
-    paintDl(which); out(dlState[which].msg,true);
+    renderEngines(); out(dlState[which].msg,true);
   }
 }
 const _light = {};
