@@ -71,7 +71,8 @@
     // foreach (var x in arr) -> for (const x of arr)
     s = s.replace(/foreach\s*\(\s*(?:var|int|double|string|bool|char|float|long)\s+(\w+)\s+in\s+([^)]+)\)/g, 'for (const $1 of $2)');
     // declarations: type name = / type name; / type[] name =
-    s = s.replace(/(^|[;{}\n(])\s*(?:const\s+)?(?:int|double|float|long|decimal|string|bool|char|var)(?:\s*\[\s*\])?\s+(\w+)\s*(?=[=;,)\n])/g, '$1let $2 ');
+    s = s.replace(/(^|[;{}\n(])(\s*)(?:const\s+)?(?:int|double|float|long|decimal|string|bool|char|var)(?:\s*\[\s*\])?\s+(\w+)\s*(?=[=;,)\n])/g,
+      (m, pre, ws, name) => pre + '\n'.repeat((ws.match(/\n/g) || []).length) + 'let ' + name + ' '); /* preserve line numbers */
     // for-loop init declaration already covered; fix `for (let i = 0;` stays valid
     return s;
   }
@@ -88,7 +89,7 @@
     while ((cm = rest.match(classRe))) {
       const open = rest.indexOf('{', cm.index);
       const { body, end } = extractBraced(rest, open);
-      methods.push(body);
+      methods.push('\n'.repeat((rest.slice(0, open).match(/\n/g) || []).length) + body); /* keep original line numbers */
       rest = rest.slice(0, cm.index) + rest.slice(end + 1);
     }
     let program;
@@ -102,10 +103,14 @@
         const { body, end } = extractBraced(all, open);
         fnRe.lastIndex = end + 1;
         const params = m[3].trim() ? m[3].split(',').map(p => p.trim().split(/\s+/).pop().replace(/\[\]/g, '')) : [];
-        fns.push({ name: m[2], params, body });
+        fns.push({ name: m[2], params, body, line: (all.slice(0, open).match(/\n/g) || []).length + 1 });
       }
       if (!fns.some(f => f.name === 'Main')) throw new Error('C#: no static void Main() found');
-      program = fns.map(f => 'function ' + f.name + '(' + f.params.join(',') + '){\n' + transformBody(f.body) + '\n}').join('\n') + '\nMain();';
+      let prog = '', cur = 1;
+      for (const f of fns) { const pad = Math.max(0, f.line - cur); prog += '\n'.repeat(pad); cur += pad;
+        const chunk = 'function ' + f.name + '(' + f.params.join(',') + '){' + transformBody(f.body) + '}';
+        prog += chunk; cur += (chunk.match(/\n/g) || []).length; }
+      program = prog + '\nMain();';
     } else {
       program = transformBody(rest);
     }
@@ -129,8 +134,15 @@
       Object.defineProperty(String.prototype, '__csSubstring', { value: function (a, b) { return b === undefined ? String(this).slice(a) : String(this).slice(a, a + b); }, configurable: true });
     }
     const js = transpile(code);
-    const fn = new Function(Object.keys(helpers).join(','), '"use strict";\n' + js);
-    fn.apply(null, Object.keys(helpers).map(k => helpers[k]));
+    let fn;
+    try { fn = new Function(Object.keys(helpers).join(','), '"use strict";\n' + js); }
+    catch (e) { e.message = 'C# syntax error: ' + e.message; throw e; }
+    try { fn.apply(null, Object.keys(helpers).map(k => helpers[k])); }
+    catch (e) {
+      const lm = String(e.stack || '').match(/<anonymous>:(\d+):/);
+      if (lm && +lm[1] > 3 && !/line \d+/.test(e.message)) e.message += ' line ' + (+lm[1] - 3);
+      throw e;
+    }
     return out;
   }
   const api = { run, transpile };
