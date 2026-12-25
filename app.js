@@ -293,7 +293,7 @@ function locateErrorLine(msg, code, e) {
   const parsed = parseErrorLine(text);
   if (parsed && parsed <= lines.length) return parsed;
   /* Unbalanced { } ( ) [ ] — first unmatched opener / bad closer. */
-  if (/unbalanced|unexpected|expected|syntax/i.test(text)) {
+  if (true) { /* always check balance: unbalanced errors often carry no line */
     const stack = [], pairs = { '}': '{', ')': '(', ']': '[' };
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i].replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '').replace(/\/\/.*$/, '');
@@ -320,7 +320,21 @@ function locateErrorLine(msg, code, e) {
   }
   const pos = text.match(/position (\d+)/i);
   if (pos) return String(code).slice(0, +pos[1]).split('\n').length;
-  return parsed || 0;
+  /* Fariss rule: Error ALWAYS names + highlights a line, no exception.
+     Point at the most likely culprit for common runtime errors. */
+  const find = re => { const i = lines.findIndex(l => re.test(l)); return i >= 0 ? i + 1 : 0; };
+  let hit = 0;
+  if (/zero|divide|division/i.test(text)) hit = find(/[/%]/);
+  else if (/timeout|too long/i.test(text)) hit = find(/\b(while|for)\b/);
+  else if (/Main/.test(text)) hit = find(/\bclass\b/) || 1;
+  else if (/FormatException|Parse|invalid.*(integer|number)|ValueError/i.test(text)) hit = find(/Parse|ReadLine|input\s*\(|cin/);
+  else if (/index|out of range|bounds/i.test(text)) hit = find(/\[[^\]]+\]/);
+  else if (/null|None|undefined/i.test(text)) hit = find(/\w+\s*\.|\w+\s*\[/);
+  if (hit) return hit;
+  const quoted = [...text.matchAll(/['"`]([A-Za-z_]\w*)['"`]/g)].map(m => m[1]);
+  for (const q of quoted) { hit = find(new RegExp('\\b' + q + '\\b')); if (hit) return hit; }
+  for (let i = lines.length - 1; i >= 0; i--) if (lines[i].trim()) return i + 1;
+  return 1;
 }
 function clearError() {
   errorLine = 0;
@@ -346,9 +360,7 @@ function showError(msg, code, e) {
   const clean = String(msg || 'Unknown error').split('\n').filter(l => !/^\s+at\s/.test(l)).join('\n').trim();
   markErrorLine(clean, code, e);
   const ar = state.lang === 'ar';
-  const head = errorLine
-    ? '⛔ Error — ' + (ar ? 'خطأ في السطر ' : 'error on line ') + errorLine
-    : '⛔ Error' + (ar ? ' — خطأ في الكود' : '');
+  const head = '⛔ Error — ' + (ar ? 'خطأ في السطر ' : 'error on line ') + (errorLine || 1);
   const banner = $('errorBanner');
   if (banner) { banner.textContent = head + '\n' + clean; banner.hidden = false; }
   out(head + '\n' + clean, true);
