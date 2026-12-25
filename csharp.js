@@ -17,6 +17,183 @@
     }
     throw new Error('C#: unbalanced braces { }');
   }
+
+  /* Strict syntax gate: runs BEFORE any execution, so a syntax error can
+     never print output. The transpilers below target JS, whose automatic
+     semicolon insertion would otherwise forgive a missing ';' (Fariss:
+     C# `long sum = 0` without ';' printed sum). First error wins, with
+     its exact source line. */
+  function syntaxError(msg, line) {
+    const e = new Error('C# syntax error: ' + msg + ' line ' + line);
+    e.line = line; return e;
+  }
+  function stripForSyntax(code) {
+    let out = '', i = 0, line = 1;
+    const src = String(code);
+    while (i < src.length) {
+      const c = src[i], n = src[i + 1] || '';
+      if (c === '\n') { out += '\n'; line++; i++; continue; }
+      if (c === '/' && n === '/') { while (i < src.length && src[i] !== '\n') { out += ' '; i++; } continue; }
+      if (c === '/' && n === '*') {
+        const start = line; out += '  '; i += 2; let closed = false;
+        while (i < src.length) {
+          if (src[i] === '*' && src[i + 1] === '/') { out += '  '; i += 2; closed = true; break; }
+          if (src[i] === '\n') { out += '\n'; line++; } else out += ' ';
+          i++;
+        }
+        if (!closed) throw syntaxError('unterminated comment', start);
+        continue;
+      }
+      /* C++ raw string R"delim( ... )delim" */
+      if (c === 'R' && n === '"' && !/[\w]/.test(src[i - 1] || '')) {
+        const m = src.slice(i).match(/^R"([^()\s\\]{0,16})\(/);
+        if (m) {
+          const start = line, endMark = ')' + m[1] + '"';
+          const end = src.indexOf(endMark, i + m[0].length);
+          if (end < 0) throw syntaxError('unterminated string', start);
+          const chunk = src.slice(i, end + endMark.length);
+          out += '0' + '\n'.repeat((chunk.match(/\n/g) || []).length);
+          line += (chunk.match(/\n/g) || []).length;
+          i = end + endMark.length; continue;
+        }
+      }
+      const prefix = (c === '$' || c === '@') ? (src[i + 1] === '"' ? 1 : ((src[i + 1] === '$' || src[i + 1] === '@') && src[i + 2] === '"' ? 2 : 0)) : 0;
+      if (c === '"' || prefix || (c === "'" && !(/\d/.test(src[i - 1] || '') && /\d/.test(n)))) {
+        const start = line, verbatim = prefix && src.slice(i, i + prefix).includes('@');
+        i += prefix + 1; out += '0'; let closed = false;
+        while (i < src.length) {
+          const ch = src[i];
+          if (ch === '\n') {
+            if (!verbatim) break;
+            out += '\n'; line++; i++; continue;
+          }
+          if (!verbatim && ch === '\\') { i += 2; continue; }
+          if (verbatim && ch === '"' && src[i + 1] === '"') { i += 2; continue; }
+          if (ch === (prefix || c === '"' ? '"' : "'")) { i++; closed = true; break; }
+          i++;
+        }
+        if (!closed) throw syntaxError(c === "'" && !prefix ? 'unterminated character literal' : 'unterminated string', start);
+        continue;
+      }
+      out += c; i++;
+    }
+    return out;
+  }
+  function validateSyntax(code) {
+    const src = stripForSyntax(code);
+    const lines = src.split('\n');
+    /* obvious invalid token sequences, exact line */
+    const bad = [
+      [/=\s*[;,)\]]/, "expected an expression after '='"],
+      [/\(\s*,/, "expected an expression after '('"],
+      [/,\s*\)/, "expected an expression after ','"],
+      [/(?<![+\-])[\+\*\/%]\s*;/, 'expected an expression after operator'],
+      [/(<<|>>)\s*;/, 'expected an expression after stream operator'],
+      [/(?<![=!<>+\-*\/%&|^])=(?!=)\s*=(?!=)/, "unexpected '='"],
+      [/\breturn\s+[\/%]/, 'expected an expression after return']
+    ];
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*#/.test(lines[i])) continue;
+      for (const [re, msg] of bad) if (re.test(lines[i])) throw syntaxError(msg, i + 1);
+    }
+    /* missing ';' at end of a statement line (JS ASI must not forgive it) */
+    const meaningful = [];
+    lines.forEach((l, i) => { const t = l.trim(); if (t && !t.startsWith('#')) meaningful.push([i, t]); });
+    let paren = 0, bracket = 0;
+    const depths = lines.map(l => {
+      const start = [paren, bracket];
+      for (const c of l) {
+        if (c === '(') paren++; else if (c === ')') paren--;
+        else if (c === '[') bracket++; else if (c === ']') bracket--;
+      }
+      return [start, [paren, bracket]];
+    });
+    const TYPE = '(?:const\\s+|static\\s+|public\\s+|private\\s+|protected\\s+|unsigned\\s+|signed\\s+)*(?:long\\s+long|long|int|double|float|bool|char|string|var|auto|size_t|short|decimal|byte|object|dynamic|vector\\s*<[^>]+>|List\\s*<[^>]+>|Dictionary\\s*<[^>]+>|[A-Z]\\w*(?:\\s*<[^>]+>)?)(?:\\s*\\[\\s*\\])?';
+    const statementish = t =>
+      new RegExp('^' + TYPE + '\\s+\\w+\\b').test(t) ||
+      /^(using|return|throw|break|continue|goto|delete|yield|await|cout|cin|cerr|Console\.|printf\s*\(|scanf\s*\(|getline\s*\()/.test(t) ||
+      /^std::(cout|cin|cerr)\b/.test(t) ||
+      /^[\w.\[\]]+\s*(?:\+|-|\*|\/|%|&|\||\^|<<|>>)?=(?!=)/.test(t) ||
+      /^[\w.\[\]]+\s*(\+\+|--)$/.test(t) ||
+      /^(\+\+|--)\s*[\w.\[\]]+$/.test(t) ||
+      /^\w+(?:\.\w+)*\s*\(.*\)$/.test(t) ||
+      /^(?:\w+(?:\.\w+)*)\s*(?:<<|>>)/.test(t);
+    for (let k = 0; k < meaningful.length; k++) {
+      const [i, t] = meaningful[k];
+      const [startD, endD] = depths[i];
+      if (endD[0] > 0 || endD[1] > 0) continue;      /* expression continues */
+      if (startD[0] > 0 || startD[1] > 0) continue;  /* closing a multi-line call */
+      if (/[;{}:,]$/.test(t)) continue;
+      if (!/(\+\+|--)$/.test(t) && /[+\-*\/%=<>&|?.(\[\\]$/.test(t)) continue;
+      if (/^(else|do|try|finally|public|private|protected|internal|static|abstract|sealed|virtual|override|readonly|const)$/.test(t)) continue;
+      if (/^(class|namespace|struct|interface|enum|template)\b/.test(t)) continue;
+      const next = meaningful[k + 1];
+      if (next && /^[{.,)\]};:?]/.test(next[1])) continue;
+      if (next && /^(else|catch|finally)\b/.test(next[1])) continue;
+      if (next && /^[+\-*\/%<>&|]/.test(next[1]) && !/^(\+\+|--)/.test(next[1])) continue;
+      if (/\bwhile\s*\(.*\)$/.test(t) && (!next || !next[1].startsWith('{')) &&
+          (/\bdo\b/.test(t) || (meaningful[k - 1] && /\bdo\b/.test(meaningful[k - 1][1]))))
+        throw syntaxError("missing ';'", i + 1);
+      if (/^(if|for|foreach|while|switch|catch|using|lock)\b/.test(t)) {
+        /* do-while: `} while (x)` with no ';' is an error, a while loop
+           header followed by a body is not */
+        if (/^while\s*\(.*\)$/.test(t) && next && !next[1].startsWith('{')) {
+          const prev = meaningful[k - 1];
+          if (prev && prev[1].endsWith('}')) throw syntaxError("missing ';'", i + 1);
+        }
+        continue;
+      }
+      if (!statementish(t)) continue;
+      throw syntaxError("missing ';'", i + 1);
+    }
+    /* balance, brace kind, missing ';' before a block-closing '}' */
+    const stack = [], pairs = { '}': '{', ')': '(', ']': '[' };
+    let seg = '', segLine = 1, lastCh = '', lastLine = 1, line = 1;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c === '\n') { line++; seg += c; continue; }
+      if ('([{'.includes(c)) {
+        let kind = 'block';
+        if (c === '{') {
+          const s = seg.trim();
+          if (/\b(class|struct|namespace|interface)\b/.test(s)) kind = 'member';
+          else if (/[=,(\[:?\]]$/.test(s) || s.endsWith('>') ||
+              /\benum\b/.test(s) ||
+              /^(?:const\s+|static\s+|public\s+|private\s+|protected\s+)?(?:int|double|float|long|string|bool|char|var|auto|vector|List|Dictionary|array)\b[^()]*$/.test(s) && !/\bif\b|\bfor\b|\bwhile\b/.test(s))
+            kind = 'init';
+        }
+        stack.push({ ch: c, line, kind, segBefore: seg });
+        if (c === '{') { seg = ''; segLine = line; } else seg += c;
+        lastCh = c; lastLine = line; continue;
+      }
+      if ('})]'.includes(c)) {
+        const top = stack.pop();
+        if (!top || top.ch !== pairs[c]) throw syntaxError("unexpected '" + c + "'", line);
+        if (c === '}' && (top.kind === 'block' || top.kind === 'member')) {
+          const s = seg.trim();
+          if (s && !/[;{}:]$/.test(s) &&
+              !/^(else|do|try|finally|case\b[\s\S]*|default|public|private|protected)$/.test(s))
+            throw syntaxError("missing ';'", lastLine);
+        }
+        if (c === '}' && top.kind === 'init') {
+          /* `int[] a = {1,2}` then a new statement: missing ';' */
+          let j = i + 1, nl = false;
+          while (j < src.length && /\s/.test(src[j])) { if (src[j] === '\n') nl = true; j++; }
+          const s = (top.segBefore || '').trim();
+          if (nl && j < src.length && /[A-Za-z_]/.test(src[j]) && /(=|\breturn\b)/.test(s) &&
+              !/^(else|catch|finally)\b/.test(src.slice(j)))
+            throw syntaxError("missing ';'", line);
+        }
+        if (c === '}') { seg = ''; segLine = line; } else seg += c;
+        lastCh = c; lastLine = line; continue;
+      }
+      if (c === ';') { seg = ''; segLine = line; lastCh = c; lastLine = line; continue; }
+      if (!seg.trim() && !/\s/.test(c)) segLine = line;
+      seg += c;
+      if (!/\s/.test(c)) { lastCh = c; lastLine = line; }
+    }
+    if (stack.length) throw syntaxError("missing '" + ({ '{': '}', '(': ')', '[': ']' })[stack[0].ch] + "'", stack[0].line);
+  }
   function convertInterpolation(src) {
     return src.replace(/\$"((?:[^"\\]|\\.)*)"/g, function (m, inner) {
       const converted = inner.replace(/\{\{/g, '\u0001').replace(/\}\}/g, '\u0002')
@@ -117,6 +294,7 @@
     return program;
   }
   function run(code, input) {
+    validateSyntax(code); /* syntax error: no output, exact line */
     const lines = String(input || '').split(/\r?\n/);
     let li = 0, out = '';
     const helpers = {

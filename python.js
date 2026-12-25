@@ -8,6 +8,90 @@
   'use strict';
   function unsupported(what) { const e = new Error('Python construct not in instant subset: ' + what + ' — download full Python in Settings for this code'); e.code = 'PY_UNSUPPORTED'; return e; }
 
+
+  /* Strict syntax gate before execution: a syntax error never prints.
+     Exact source line in every message. */
+  function pySyntaxError(msg, line) {
+    const e = new Error('SyntaxError: ' + msg + ' line ' + line);
+    e.line = line; return e;
+  }
+  function validateSyntax(code) {
+    const src = String(code).replace(/\r\n?/g, '\n');
+    const lines = src.split('\n');
+    /* strings/comments stripped per line, brackets balanced overall */
+    const stack = [], pairs = { '}': '{', ')': '(', ']': '[' };
+    let triple = null;
+    for (let i = 0; i < lines.length; i++) {
+      let l = lines[i], out = '', q = null;
+      if (triple) {
+        const end = l.indexOf(triple);
+        if (end < 0) continue;
+        triple = null;
+        l = '0' + l.slice(end + 3);
+      }
+      for (let j = 0; j < l.length; j++) {
+        const c = l[j];
+        if (q) {
+          if (c === '\\') { j++; continue; }
+          if (c === q) q = null;
+          continue;
+        }
+        if (c === '#') break;
+        if (c === '"' || c === "'") {
+          if (l.slice(j, j + 3) === c.repeat(3)) {
+            const e = unsupported('triple-quoted string'); e.message += ' line ' + (i + 1); throw e;
+          }
+          q = c; out += '0'; continue;
+        }
+        out += c;
+      }
+      if (q) throw pySyntaxError('unterminated string', i + 1);
+      for (const c of out) {
+        if ('([{'.includes(c)) stack.push([c, i + 1]);
+        else if ('})]'.includes(c)) {
+          const top = stack.pop();
+          if (!top || top[0] !== pairs[c]) throw pySyntaxError("unexpected '" + c + "'", i + 1);
+        }
+      }
+      if (/:=/.test(out)) { const e = unsupported('walrus operator :='); e.message += ' line ' + (i + 1); throw e; }
+      const t = out.trim();
+      if (!t) continue;
+      if (/^(if|elif|else|for|while|def|class|try|except|finally|with)\b/.test(t) &&
+          !t.endsWith(':') && !/[:=]\s*$/.test(t) && stack.length === 0)
+        throw pySyntaxError("expected ':'", i + 1);
+      const bad = [
+        [/=\s*$/, "expected an expression after '='"],
+        [/=\s*[;,)\]]/, "expected an expression after '='"],
+        [/\(\s*,/, "expected an expression after '('"],
+        [/,\s*\)/, "expected an expression after ','"],
+        [/[\+\*\/%]\s*\)/, 'expected an expression after operator'],
+        [/[\+\*\/%]\s*,\s*\)/, 'expected an expression after operator'],
+        [/^(?:[\w.\[\]]+\s*)?=\s*[\*\/%]/, "expected an expression after '='"],
+        [/(?<![=!<>+\-*\/%&|^:])=(?!=)\s*=(?!=)/, "unexpected '='"],
+        [/\breturn\s+[\/%]/, 'expected an expression after return'],
+        [/\bprint\s*\(\s*[\+\*\/%]/, 'expected an expression']
+      ];
+      /* a line ending in an operator inside brackets is a continuation */
+      for (const [re, msg] of bad) {
+        if (re.test(t) && !(stack.length && /=\s*$/.test(t))) throw pySyntaxError(msg, i + 1);
+      }
+    }
+    if (stack.length) throw pySyntaxError("missing '" + ({ '{': '}', '(': ')', '[': ']' })[stack[0][0]] + "'", stack[0][1]);
+  }
+  /* First generated line that stops parsing = the syntax-error line.
+     Generated JS keeps one line per source line. */
+  function generatedSyntaxLine(js, sourceLines) {
+    const lines = String(js).split('\n');
+    let acc = '';
+    for (let i = 0; i < lines.length; i++) {
+      acc += lines[i] + '\n';
+      let depth = 0;
+      for (const c of acc) { if (c === '{') depth++; else if (c === '}') depth--; }
+      try { new Function(acc + '}'.repeat(Math.max(0, depth))); }
+      catch (e) { return Math.min(i + 1, sourceLines); }
+    }
+    return 0;
+  }
   function splitComment(line) {
     let q = null;
     for (let i = 0; i < line.length; i++) {
@@ -167,6 +251,7 @@
   }
 
   function run(code, input) {
+    validateSyntax(code); /* syntax error: no output, exact line */
     const lines = String(input || '').split(/\r?\n/);
     let li = 0, out = '', iter = 0;
     const t0 = Date.now();
@@ -238,7 +323,10 @@
     const names = Object.keys(helpers);
     let fn;
     try { fn = new Function(names.join(','), '"use strict";\n' + js); }
-    catch (e) { throw unsupported('syntax outside instant subset (' + e.message + ')'); }
+    catch (e) {
+      const line = generatedSyntaxLine(js, String(code).split('\n').length) || 1;
+      throw pySyntaxError(e.message, line);
+    }
     try { fn.apply(null, names.map(k => helpers[k])); }
     catch (e) {
       if (e && e.code === 'PY_UNSUPPORTED') throw e;

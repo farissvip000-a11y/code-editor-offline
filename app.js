@@ -58,7 +58,7 @@ function paintDl(which){
 }
 function bindDlButtons(){
   document.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>prepareEngine(b.dataset.dl));
-  document.querySelectorAll('[data-dlcancel]').forEach(b=>b.onclick=()=>{ const d=dlState[b.dataset.dlcancel]; if(d&&d.ctrl) d.ctrl.abort(); });
+  document.querySelectorAll('[data-dlcancel]').forEach(b=>b.onclick=()=>{ const d=dlState[b.dataset.dlcancel]; if(d){ d.cancelled=true; if(d.ctrl) d.ctrl.abort(); } });
 }
 const ENGINE_VERIFIED_KEY='ce-engine-verified-v1';
 function engineVerified(which){ try{ return !!JSON.parse(localStorage.getItem(ENGINE_VERIFIED_KEY)||'{}')[which]; }catch{ return false; } }
@@ -66,51 +66,86 @@ function setEngineVerified(which,ok){ try{ const m=JSON.parse(localStorage.getIt
 async function engineFilesCached(which){
   if(!('caches' in window)) return false;
   const c=await caches.open('engines-v1');
-  for(const [url] of DL_MANIFESTS[which]){ if(!(await c.match(url))) return false; }
+  for(const [url,size] of DL_MANIFESTS[which]){
+    const hit=await c.match(url); if(!hit) return false;
+    const b=await hit.clone().arrayBuffer().catch(()=>null);
+    /* exact-size only: a truncated file reused forever made Pyodide die
+       with "Program terminated with exit(1)" on Fariss's phone */
+    if(!b || b.byteLength<size*0.999 || b.byteLength>size*1.02) return false;
+  }
   return true;
 }
+async function purgeEngineCache(which){
+  if(!('caches' in window)) return;
+  const c=await caches.open('engines-v1');
+  for(const [url] of DL_MANIFESTS[which]) await c.delete(url).catch(()=>{});
+}
+/* Pyodide mirrors: if jsDelivr fails on Fariss's network, fall back.
+   Files are always stored under the primary URL so Pyodide's indexURL
+   finds them in cache offline. */
+const PY_MIRRORS=[PYODIDE_BASE,'https://unpkg.com/pyodide@0.26.4/','https://cdn.jsdelivr.net/npm/pyodide@0.26.4/'];
+function engineFileSources(which,url){
+  if(which==='py' && url.startsWith(PYODIDE_BASE))
+    return PY_MIRRORS.map(b=>b+url.slice(PYODIDE_BASE.length));
+  return [url];
+}
 function mimeFor(url){ if(url.endsWith('.js'))return 'text/javascript'; if(url.endsWith('.wasm'))return 'application/wasm'; if(url.endsWith('.json'))return 'application/json'; if(url.endsWith('.zip'))return 'application/zip'; return 'application/octet-stream'; }
-async function downloadEngineFiles(which){
+async function downloadEngineFiles(which, force){
   const files=DL_MANIFESTS[which], total=files.reduce((a,f)=>a+f[1],0);
-  const d=dlState[which]={phase:'downloading',got:0,total,speed:0,eta:null,ctrl:null};
+  const d=dlState[which]={phase:'downloading',got:0,total,speed:0,eta:null,ctrl:null,cancelled:false};
   paintDl(which);
+  try{ if(navigator.storage&&navigator.storage.persist) await navigator.storage.persist(); }catch{}
   const cache=('caches' in window)?await caches.open('engines-v1'):null;
-  const t0=performance.now(); let lastPaint=0;
+  const t0=performance.now(); let lastPaint=0, baseGot=0;
   for(const [url,size] of files){
-    if(cache){ const hit=await cache.match(url); if(hit){ const b=await hit.clone().arrayBuffer().catch(()=>null);
-      /* Reuse only a complete, correctly-sized copy; a partial/corrupt one is re-downloaded. */
-      if(b && Math.abs(b.byteLength-size)<=Math.max(1024,size*0.02)){ d.got+=size; paintDl(which); continue; }
+    if(cache && !force){ const hit=await cache.match(url); if(hit){ const b=await hit.clone().arrayBuffer().catch(()=>null);
+      /* Reuse only an exact-size copy; partial/corrupt is re-downloaded. */
+      if(b && b.byteLength>=size*0.999 && b.byteLength<=size*1.02){ baseGot+=size; d.got=baseGot; paintDl(which); continue; }
       await cache.delete(url); } }
+    const sources=engineFileSources(which,url);
     let lastErr=null, done=false;
-    for(let attempt=1; attempt<=3 && !done; attempt++){
-      try{
-        d.ctrl=new AbortController();
-        const res=await fetch(url,{signal:d.ctrl.signal});
-        if(!res.ok) throw new Error('HTTP '+res.status+' '+url.split('/').pop());
-        const chunks=[]; let got=0;
-        if(res.body&&res.body.getReader){
-          const reader=res.body.getReader();
-          for(;;){ const {done:fin,value}=await reader.read(); if(fin)break;
-            chunks.push(value); got+=value.length; d.got+=value.length;
-            const el=(performance.now()-t0)/1000;
-            if(el>0.3){ d.speed=d.got/el; d.eta=d.speed>0?Math.max(0,(d.total-d.got)/d.speed):null; }
-            if(performance.now()-lastPaint>200){ lastPaint=performance.now(); paintDl(which); }
+    for(let si=0; si<sources.length && !done; si++){
+      const attempts = si===0 ? 2 : 1;
+      for(let attempt=1; attempt<=attempts && !done; attempt++){
+        try{
+          d.ctrl=new AbortController();
+          const res=await fetch(sources[si],{signal:d.ctrl.signal,cache:'no-store'});
+          if(!res.ok) throw new Error('HTTP '+res.status+' '+url.split('/').pop());
+          const chunks=[]; let got=0;
+          if(res.body&&res.body.getReader){
+            const reader=res.body.getReader();
+            for(;;){
+              /* stall guard: 45s with no bytes = dead connection, retry/mirror */
+              const {done:fin,value}=await Promise.race([
+                reader.read(),
+                new Promise((_,rej)=>setTimeout(()=>{ try{d.ctrl.abort();}catch{} rej(new Error('download stalled: '+url.split('/').pop())); },45000))
+              ]);
+              if(fin)break;
+              chunks.push(value); got+=value.length; d.got=baseGot+got;
+              const el=(performance.now()-t0)/1000;
+              if(el>0.3){ d.speed=d.got/el; d.eta=d.speed>0?Math.max(0,(d.total-d.got)/d.speed):null; }
+              if(performance.now()-lastPaint>200){ lastPaint=performance.now(); paintDl(which); }
+            }
+          } else { const buf=await res.arrayBuffer(); chunks.push(new Uint8Array(buf)); got=buf.byteLength; d.got=baseGot+got; }
+          /* strict: truncated files are rejected, never cached (exit(1) cause).
+             Mirror copies may differ slightly, prepare step verifies them. */
+          const minOk = si===0 ? size*0.999 : size*0.9;
+          if(got<minOk) throw new Error('incomplete download: '+url.split('/').pop()+' '+got+'/'+size);
+          if(cache){
+            /* fetch() already decompressed the body: storing it with the original
+               Content-Encoding: gzip header makes later loads fail ("Failed to fetch").
+               Store plain bytes with a clean Content-Type only, under primary URL. */
+            await cache.put(url,new Response(new Blob(chunks),{headers:{'Content-Type':mimeFor(url)}}));
+            if(!(await cache.match(url))) throw new Error('cache store failed: '+url.split('/').pop());
           }
-        } else { const buf=await res.arrayBuffer(); chunks.push(new Uint8Array(buf)); got=buf.byteLength; d.got+=got; }
-        if(got<size*0.9) throw new Error('incomplete download: '+url.split('/').pop()+' '+got+'/'+size);
-        if(cache){
-          /* fetch() already decompressed the body: storing it with the original
-             Content-Encoding: gzip header makes later loads fail ("Failed to fetch").
-             Store plain bytes with a clean Content-Type only. */
-          await cache.put(url,new Response(new Blob(chunks),{headers:{'Content-Type':mimeFor(url)}}));
-          if(!(await cache.match(url))) throw new Error('cache store failed: '+url.split('/').pop());
-        }
-        done=true;
-      }catch(e){ lastErr=e; if(e&&e.name==='AbortError') throw e;
-        if(attempt<3) await new Promise(r=>setTimeout(r,600*attempt)); }
+          done=true;
+        }catch(e){ lastErr=e; d.got=baseGot; paintDl(which);
+          if(d.cancelled) throw e;
+          if(attempt<attempts || si<sources.length-1) await new Promise(r=>setTimeout(r,600*attempt)); }
+      }
     }
     if(!done) throw lastErr||new Error('download failed: '+url.split('/').pop());
-    paintDl(which);
+    baseGot+=size; d.got=baseGot; paintDl(which);
   }
   d.got=d.total; d.phase='preparing'; paintDl(which);
 }
@@ -385,8 +420,17 @@ async function ensurePython(manual) {
   if (pyodideLoading) return pyodideLoading;
   out((state.lang === 'ar' ? 'جارٍ تحميل محرك Python (' + SIZES.python + ' أول مرة، ثم أوفلاين)…' : 'Loading Python engine (' + SIZES.python + ' first time, then offline)…'));
   pyodideLoading = (async () => {
-    if (!window.loadPyodide) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = PYODIDE_BASE + 'pyodide.js'; s.onload = res; s.onerror = () => rej(new Error('Python engine not downloaded yet — connect once to download ' + SIZES.python)); document.head.appendChild(s); });
-    pyodide = await window.loadPyodide({ indexURL: PYODIDE_BASE });
+    if (!window.loadPyodide) await new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = PYODIDE_BASE + 'pyodide.js';
+      const timer = setTimeout(() => { s.remove(); rej(new Error('Python engine load timed out')); }, 60000);
+      s.onload = () => { clearTimeout(timer); res(); };
+      s.onerror = () => { clearTimeout(timer); s.remove(); rej(new Error('Python engine not downloaded yet — connect once to download ' + SIZES.python)); };
+      document.head.appendChild(s);
+    });
+    pyodide = await Promise.race([
+      window.loadPyodide({ indexURL: PYODIDE_BASE }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('Python engine prepare timed out')), 180000))
+    ]);
     renderEngines();
     return pyodide;
   })();
@@ -432,10 +476,8 @@ async function runFull(lang, code, input) {
 async function prepareEngine(which) {
   const ar = state.lang === 'ar';
   if (dlState[which] && (dlState[which].phase==='downloading'||dlState[which].phase==='preparing')) return;
-  if (!navigator.onLine) {
-    dlState[which]={phase:'error',msg:ar?'ما في نت هسي — وصّل النت واضغط إعادة المحاولة':'No connection — connect and retry'};
-    paintDl(which); out(dlState[which].msg,true); return;
-  }
+  /* no navigator.onLine hard gate: it lies on some phones, and a fully
+     cached engine must prepare offline; fetch failure reports honestly */
   /* Immediate visible feedback before any network work */
   dlState[which]={phase:'downloading',got:0,total:DL_MANIFESTS[which].reduce((a,f)=>a+f[1],0),speed:0,eta:null,ctrl:null};
   paintDl(which);
@@ -443,15 +485,28 @@ async function prepareEngine(which) {
   try {
     await downloadEngineFiles(which);
     let msg;
-    if (which === 'py') { await ensurePython(true); msg=ar?'Python الكامل جاهز أوفلاين':'Full Python ready offline'; }
-    else if (which === 'cpp') { await runFull('cpp', '#include <iostream>\nint main(){std::cout<<"ok";}', ''); msg=ar?'C++ Clang جاهز أوفلاين':'C++ Clang ready offline'; }
-    else { await runFull('csharp', 'using System; class P{static void Main(){Console.WriteLine("ok");}}', ''); msg=ar?'C# Roslyn جاهز أوفلاين':'C# Roslyn ready offline'; }
+    const doPrepare = async () => {
+      if (which === 'py') { await ensurePython(true); return ar?'Python الكامل جاهز أوفلاين':'Full Python ready offline'; }
+      if (which === 'cpp') { await runFull('cpp', '#include <iostream>\nint main(){std::cout<<"ok";}', ''); return ar?'C++ Clang جاهز أوفلاين':'C++ Clang ready offline'; }
+      await runFull('csharp', 'using System; class P{static void Main(){Console.WriteLine("ok");}}', '');
+      return ar?'C# Roslyn جاهز أوفلاين':'C# Roslyn ready offline';
+    };
+    try { msg = await doPrepare(); }
+    catch (prepErr) {
+      /* Pyodide exit(1) = corrupt cached files: purge everything, force a
+         fresh download (mirrors included) and prepare once more. */
+      if (which !== 'py' || (dlState[which] && dlState[which].cancelled)) throw prepErr;
+      pyodide = null;
+      await purgeEngineCache('py');
+      await downloadEngineFiles('py', true);
+      msg = await doPrepare();
+    }
     setEngineVerified(which,true);
     dlState[which]={phase:'done',msg};
     paintDl(which); out('✓ '+msg);
     setTimeout(()=>renderEngines(),400);
   } catch (e) {
-    const cancelled = e && e.name==='AbortError';
+    const cancelled = (dlState[which] && dlState[which].cancelled) || (e && e.name==='AbortError' && dlState[which] && dlState[which].cancelled);
     setEngineVerified(which,false);
     dlState[which]={phase:'error',msg:cancelled?(ar?'اتلغى التنزيل':'Download cancelled'):((ar?'فشل التنزيل: ':'Download failed: ')+String(e&&e.message||e))};
     renderEngines(); out(dlState[which].msg,true);
@@ -503,6 +558,8 @@ async function run() {
       if (sl) throw new Error('SyntaxError line ' + sl);
       result = await runJS(code, input);
     } else if (e === 'html') {
+      const he = htmlSyntaxError(code);
+      if (he) throw new Error('HTML syntax error: ' + he.msg + ' line ' + he.line);
       showPreview(); result = state.lang === 'ar' ? 'المعاينة مفتوحة ✓' : 'Preview open ✓';
     } else if (e === 'json') {
       result = JSON.stringify(JSON.parse(code), null, 2);
@@ -521,6 +578,49 @@ async function run() {
     $('runInfo').textContent = Math.round(performance.now() - t0) + ' ms'; save();
   }
 }
+
+function balanceErrorLine(code) {
+  const src = String(code).replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+    m => m.replace(/[^\n]/g, ' '));
+  const stack = [], pairs = { '}': '{', ')': '(', ']': '[' };
+  const lines = src.split('\n');
+  for (let i = 0; i < lines.length; i++)
+    for (const c of lines[i]) {
+      if ('([{'.includes(c)) stack.push([c, i + 1]);
+      else if ('})]'.includes(c)) {
+        const top = stack.pop();
+        if (!top || top[0] !== pairs[c]) return i + 1;
+      }
+    }
+  return stack.length ? stack[0][1] : 0;
+}
+/* HTML syntax gate: mismatched/unclosed tags = Error with exact line,
+   no preview. Void and optional-close tags are not false positives. */
+function htmlSyntaxError(code) {
+  const VOID = new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
+  const OPTIONAL = new Set(['html','head','body','p','li','dt','dd','tr','td','th','thead','tbody','tfoot','option','optgroup']);
+  const src = String(code)
+    .replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, ' '))
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, m => m.replace(/[^\n]/g, ' '));
+  const stack = [];
+  const re = /<(\/?)([A-Za-z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
+  let m;
+  while ((m = re.exec(src))) {
+    const line = src.slice(0, m.index).split('\n').length;
+    const tag = m[2].toLowerCase();
+    if (VOID.has(tag) || m[4] === '/') continue;
+    if (!m[1]) { stack.push([tag, line]); continue; }
+    if (stack.length && stack[stack.length - 1][0] === tag) { stack.pop(); continue; }
+    const idx = stack.map(x => x[0]).lastIndexOf(tag);
+    if (idx < 0) return { line, msg: 'unexpected closing tag </' + tag + '>' };
+    const unclosed = stack.slice(idx + 1).filter(x => !OPTIONAL.has(x[0]));
+    if (unclosed.length) return { line: unclosed[0][1], msg: 'unclosed tag <' + unclosed[0][0] + '>' };
+    stack.length = idx;
+  }
+  const unclosed = stack.filter(x => !OPTIONAL.has(x[0]));
+  if (unclosed.length) return { line: unclosed[0][1], msg: 'unclosed tag <' + unclosed[0][0] + '>' };
+  return null;
+}
 function jsSyntaxLine(code) {
   /* Instant: ONE parse only. The old per-line re-parse was O(n^2) and froze
      Error for a minute on long code. Line comes from the stack / heuristics. */
@@ -528,7 +628,8 @@ function jsSyntaxLine(code) {
     /* Fast obvious-syntax scan (stack line is unreliable for Function). */
     const ls = String(code).split('\n');
     for (let i = 0; i < ls.length; i++)
-      if (/=\s*[;)\]}]|\(\s*;|,\s*\)|\b(?:let|const|var)\s*;|[+\-*\/%]\s*;/.test(ls[i])) return i + 1;
+      if (/=\s*[;)\]}]|\(\s*;|,\s*\)|\(\s*,|\b(?:let|const|var)\s*;|[+\-*\/%]\s*[;)\]]/.test(ls[i])) return i + 1;
+    const bal = balanceErrorLine(code); if (bal) return bal;
     const m = String(e && e.stack || '').match(/<anonymous>:(\d+):\d+/);
     if (m) return Math.max(1, parseInt(m[1], 10) - 2); /* Function wrapper adds 2 lines */
     return locateErrorLine('SyntaxError ' + (e && e.message || ''), code, 'js') || 1;
